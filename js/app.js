@@ -18,6 +18,9 @@ window.AEApp = {
   showSyncModal: false,
   showTemplatesModal: false,
   showPasteOutlineModal: false,
+  showNewProjectModal: false,
+  showMobileSidebar: false,
+  sidebarCollapsed: false,
   templateCategoryFilter: 'All',
   pasteOutlineTitle: '',
   pasteOutlineText: '',
@@ -281,6 +284,51 @@ window.AEApp = {
 
   handleGlobalKeydown(e) {
     if (e.key === 'Escape') {
+      if (this.showMobileSidebar) {
+        e.preventDefault();
+        this.closeMobileSidebar();
+        return;
+      }
+      if (this.showNewProjectModal) {
+        e.preventDefault();
+        this.closeNewProjectChooserModal();
+        return;
+      }
+      if (this.showImportCsvModal) {
+        e.preventDefault();
+        this.closeImportCsvModal();
+        return;
+      }
+      if (this.showAiSurveyModal) {
+        e.preventDefault();
+        this.closeAiSurveyModal();
+        return;
+      }
+      if (this.showVersionHistoryModal) {
+        e.preventDefault();
+        this.closeVersionHistoryModal();
+        return;
+      }
+      if (this.showAddPersonnelModal) {
+        e.preventDefault();
+        this.closeAddPersonnelModal();
+        return;
+      }
+      if (this.showAssignTaskModal) {
+        e.preventDefault();
+        this.closeAssignTaskModal();
+        return;
+      }
+      if (this.showResetPinPersonnel) {
+        e.preventDefault();
+        this.closeResetPinModal();
+        return;
+      }
+      if (this.showAssignTeamSurveyId) {
+        e.preventDefault();
+        this.closeAssignTeamModal();
+        return;
+      }
       if (this.showStudioMobileMenu) {
         e.preventDefault();
         this.toggleStudioMobileMenu();
@@ -529,6 +577,7 @@ window.AEApp = {
       }).catch(() => {});
     }
     if (stageChanged) {
+      this.showMobileSidebar = false;
       const main = document.getElementById('ae_main_viewport');
       if (main) {
         main.classList.remove('ae-sheet-animate');
@@ -536,7 +585,13 @@ window.AEApp = {
         main.classList.add('ae-sheet-animate');
       }
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    }
   },
 
   setRunnerLanguage(lang) {
@@ -917,6 +972,7 @@ window.AEApp = {
       : null;
 
     this.renderHeaderBar(currentUser);
+    this.renderStudioSidebar(currentUser);
     const main = document.getElementById('ae_main_viewport');
     if (!main) return;
 
@@ -1223,6 +1279,311 @@ window.AEApp = {
     }
   },
 
+  announceSr(message) {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById('ae_sr_announcer');
+    if (!el) return;
+    el.textContent = '';
+    setTimeout(() => {
+      el.textContent = String(message || '');
+    }, 30);
+  },
+
+  openMobileSidebar() {
+    this.showMobileSidebar = true;
+    const user = this.getCurrentUser();
+    this.renderStudioSidebar(user);
+    this.renderHeaderBar(user);
+  },
+
+  closeMobileSidebar() {
+    if (!this.showMobileSidebar) return;
+    this.showMobileSidebar = false;
+    const user = this.getCurrentUser();
+    this.renderStudioSidebar(user);
+    this.renderHeaderBar(user);
+  },
+
+  toggleMobileSidebar() {
+    if (this.showMobileSidebar) {
+      this.closeMobileSidebar();
+    } else {
+      this.openMobileSidebar();
+    }
+  },
+
+  openNewProjectChooserModal() {
+    this.showNewProjectModal = true;
+    this.showMobileSidebar = false;
+    this.renderModals();
+    const user = this.getCurrentUser();
+    this.renderStudioSidebar(user);
+  },
+
+  closeNewProjectChooserModal() {
+    this.showNewProjectModal = false;
+    this.renderModals();
+  },
+
+  selectSidebarProjectFilter(status) {
+    this.statusFilter = status || 'All';
+    this.showMobileSidebar = false;
+    if (this.currentStage !== 'dashboard') {
+      this.currentStage = 'dashboard';
+    }
+    this.announceSr(`Showing ${status === 'Active' ? 'Deployed' : status} projects`);
+    this.render();
+  },
+
+  selectSidebarProject(surveyId) {
+    if (!surveyId) return;
+    this.activeSurveyId = surveyId;
+    this.showMobileSidebar = false;
+    const s = window.aeStore ? window.aeStore.getSurveyById(surveyId) : null;
+    if (s) this.announceSr(`Switched active project to ${s.title}`);
+    this.render();
+  },
+
+  renderStudioSidebar(currentUser) {
+    if (typeof document === 'undefined') return;
+    const aside = document.getElementById('ae_studio_sidebar');
+    const backdrop = document.getElementById('ae_sidebar_backdrop');
+    if (!aside) return;
+
+    const showRail = Boolean(currentUser && !this.isPublicReportMode && currentUser.role !== 'enumerator');
+    if (!showRail) {
+      aside.className = 'hidden';
+      aside.innerHTML = '';
+      if (backdrop) backdrop.classList.add('hidden');
+      return;
+    }
+
+    const isAdmin = currentUser.role === 'admin';
+    const online = window.aeStore ? window.aeStore.isEffectivelyOnline() : true;
+    const totalPending = this.getPendingSyncCount();
+    const isCurrentlySyncing = Boolean(this.isSyncing || (window.aeStore && window.aeStore._syncInFlight));
+    const surveys = window.aeStore && typeof window.aeStore.getSurveysForUser === 'function'
+      ? window.aeStore.getSurveysForUser(currentUser, { includeArchived: true })
+      : (window.aeStore && window.aeStore.surveys) || [];
+    const activeSurvey =
+      surveys.find((s) => s.id === this.activeSurveyId) ||
+      surveys[0] ||
+      null;
+
+    const deployedCount = surveys.filter((s) => s.status === 'Active').length;
+    const draftCount = surveys.filter((s) => s.status === 'Draft').length;
+    const archivedCount = surveys.filter((s) => s.status === 'Archived').length;
+    const activeRespCount = activeSurvey && window.aeStore
+      ? window.aeStore.getResponsesForSurvey(activeSurvey.id).length
+      : 0;
+
+    if (this.showMobileSidebar) {
+      aside.className = 'fixed inset-y-0 left-0 z-50 w-[264px] flex flex-col bg-[#F4F6F4] border-r border-[#CFD5D0] shadow-xl select-none ae-sidebar-animate lg:static lg:z-auto lg:w-[236px] lg:shadow-none lg:border-[#E4E7E4]/80';
+      if (backdrop) backdrop.classList.remove('hidden');
+    } else {
+      aside.className = 'hidden lg:flex lg:w-[236px] shrink-0 flex-col bg-[#F4F6F4] border-r border-[#E4E7E4]/80 select-none sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto';
+      if (backdrop) backdrop.classList.add('hidden');
+    }
+
+    const isDash = this.currentStage === 'dashboard';
+    const lastSyncShort = window.aeStore && window.aeStore.settings && window.aeStore.settings.lastSyncedAt
+      ? new Date(window.aeStore.settings.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : 'Local mode';
+
+    aside.innerHTML = `
+      <div class="flex flex-col h-full p-3 gap-4 overflow-y-auto">
+        <!-- Mobile Drawer Header -->
+        <div class="flex items-center justify-between lg:hidden pb-2 border-b border-[#E4E7E4]">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-[5px] bg-[#247B50] text-white inline-flex items-center justify-center text-xs font-semibold">
+              <i class="fa-solid fa-seedling" aria-hidden="true"></i>
+            </span>
+            <span class="font-semibold text-sm text-[#111613]">AE Survey</span>
+          </div>
+          <button type="button" onclick="AEApp.closeMobileSidebar()" aria-label="Close navigation menu"
+            class="w-8 h-8 rounded-[6px] hover:bg-[#E9EEEA] text-[#525B56] hover:text-[#111613] inline-flex items-center justify-center ae-press">
+            <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <!-- Kobo-Style Primary NEW CTA -->
+        ${
+          isAdmin
+            ? `<button type="button" id="ae_rail_new_btn" onclick="AEApp.openNewProjectChooserModal()"
+                class="w-full h-10 px-3.5 rounded-[8px] bg-[#247B50] hover:bg-[#1E6944] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-sm ae-press">
+                <i class="fa-solid fa-plus text-[11px]" aria-hidden="true"></i>
+                <span>New project</span>
+              </button>`
+            : ''
+        }
+
+        <!-- Projects Library Navigation -->
+        <nav aria-label="Projects filter" class="space-y-0.5">
+          <div class="px-2.5 pb-1 text-[11px] font-semibold text-[#525B56]">Projects</div>
+          <button type="button" id="ae_rail_proj_all"
+            onclick="AEApp.selectSidebarProjectFilter('All')"
+            ${isDash && this.statusFilter === 'All' ? 'aria-current="page"' : ''}
+            class="ae-rail-item">
+            <span class="inline-flex items-center gap-2.5 min-w-0">
+              <i class="fa-solid fa-layer-group text-[12px] w-4 text-center ${isDash && this.statusFilter === 'All' ? 'text-[#247B50]' : 'text-[#525B56]'}" aria-hidden="true"></i>
+              <span class="truncate">All projects</span>
+            </span>
+            <span class="text-[11px] tabular-nums font-medium px-1.5 py-0.5 rounded-[4px] ${isDash && this.statusFilter === 'All' ? 'bg-[#247B50]/15 text-[#0D3520]' : 'text-[#525B56]'}">${surveys.length}</span>
+          </button>
+
+          <button type="button" id="ae_rail_proj_active"
+            onclick="AEApp.selectSidebarProjectFilter('Active')"
+            ${isDash && this.statusFilter === 'Active' ? 'aria-current="page"' : ''}
+            class="ae-rail-item">
+            <span class="inline-flex items-center gap-2.5 min-w-0">
+              <span class="w-4 inline-flex items-center justify-center" aria-hidden="true">
+                <span class="w-2 h-2 rounded-full bg-[#247B50]"></span>
+              </span>
+              <span class="truncate">Deployed</span>
+            </span>
+            <span class="text-[11px] tabular-nums font-medium px-1.5 py-0.5 rounded-[4px] ${isDash && this.statusFilter === 'Active' ? 'bg-[#247B50]/15 text-[#0D3520]' : 'text-[#525B56]'}">${deployedCount}</span>
+          </button>
+
+          <button type="button" id="ae_rail_proj_draft"
+            onclick="AEApp.selectSidebarProjectFilter('Draft')"
+            ${isDash && this.statusFilter === 'Draft' ? 'aria-current="page"' : ''}
+            class="ae-rail-item">
+            <span class="inline-flex items-center gap-2.5 min-w-0">
+              <span class="w-4 inline-flex items-center justify-center" aria-hidden="true">
+                <span class="w-2 h-2 rounded-full bg-[#D97706]"></span>
+              </span>
+              <span class="truncate">Draft</span>
+            </span>
+            <span class="text-[11px] tabular-nums font-medium px-1.5 py-0.5 rounded-[4px] ${isDash && this.statusFilter === 'Draft' ? 'bg-[#247B50]/15 text-[#0D3520]' : 'text-[#525B56]'}">${draftCount}</span>
+          </button>
+
+          <button type="button" id="ae_rail_proj_archived"
+            onclick="AEApp.selectSidebarProjectFilter('Archived')"
+            ${isDash && this.statusFilter === 'Archived' ? 'aria-current="page"' : ''}
+            class="ae-rail-item">
+            <span class="inline-flex items-center gap-2.5 min-w-0">
+              <i class="fa-solid fa-box-archive text-[11px] w-4 text-center text-[#525B56]" aria-hidden="true"></i>
+              <span class="truncate">Archived</span>
+            </span>
+            <span class="text-[11px] tabular-nums font-medium px-1.5 py-0.5 rounded-[4px] ${isDash && this.statusFilter === 'Archived' ? 'bg-[#247B50]/15 text-[#0D3520]' : 'text-[#525B56]'}">${archivedCount}</span>
+          </button>
+        </nav>
+
+        <!-- Active Project Workspace Sub-Nav (KoboToolbox Signature Pattern) -->
+        ${
+          activeSurvey
+            ? `<div class="pt-3 border-t border-[#E4E7E4] space-y-2">
+                <div class="px-2.5 flex items-center justify-between gap-2">
+                  <label for="ae_rail_project_select" class="text-[11px] font-semibold text-[#525B56]">Active project</label>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-[4px] ${
+                    activeSurvey.status === 'Active'
+                      ? 'bg-[#DCFAE5] text-[#04250E]'
+                      : activeSurvey.status === 'Draft'
+                      ? 'bg-[#FFFBEB] text-[#92400E]'
+                      : 'bg-[#E4E7E4] text-[#3D4742]'
+                  }">${activeSurvey.status === 'Active' ? 'Deployed' : this.escapeHtml(activeSurvey.status)}</span>
+                </div>
+                <div class="px-1">
+                  <select id="ae_rail_project_select"
+                    aria-label="Switch active project"
+                    onchange="AEApp.selectSidebarProject(this.value)"
+                    class="w-full h-8 px-2.5 rounded-[6px] bg-white border border-[#BFC8C1] text-xs font-semibold text-[#111613] truncate cursor-pointer">
+                    ${surveys
+                      .map(
+                        (s) =>
+                          `<option value="${this.escapeAttr(s.id)}" ${s.id === activeSurvey.id ? 'selected' : ''}>${this.escapeHtml(s.title)}</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+
+                <nav aria-label="Active project workspace" class="space-y-0.5 pt-0.5">
+                  ${
+                    isAdmin
+                      ? `<button type="button" id="ae_rail_stage_design"
+                          onclick="AEApp.showMobileSidebar = false; AEApp.switchStage('design', '${this.escapeJs(activeSurvey.id)}')"
+                          ${this.currentStage === 'design' ? 'aria-current="page"' : ''}
+                          class="ae-rail-item">
+                          <span class="inline-flex items-center gap-2.5">
+                            <i class="fa-solid fa-sliders text-[12px] w-4 text-center ${this.currentStage === 'design' ? 'text-[#247B50]' : 'text-[#525B56]'}" aria-hidden="true"></i>
+                            <span>Form</span>
+                          </span>
+                          <span class="text-[11px] tabular-nums text-[#525B56]">${window.aeStore ? window.aeStore.getQuestionsForSurvey(activeSurvey).length : 0}Q</span>
+                        </button>`
+                      : ''
+                  }
+                  <button type="button" id="ae_rail_stage_collect"
+                    onclick="AEApp.showMobileSidebar = false; AEApp.switchStage('collect', '${this.escapeJs(activeSurvey.id)}')"
+                    ${this.currentStage === 'collect' ? 'aria-current="page"' : ''}
+                    class="ae-rail-item">
+                    <span class="inline-flex items-center gap-2.5">
+                      <i class="fa-solid fa-clipboard-check text-[12px] w-4 text-center ${this.currentStage === 'collect' ? 'text-[#247B50]' : 'text-[#525B56]'}" aria-hidden="true"></i>
+                      <span>Collect</span>
+                    </span>
+                  </button>
+                  <button type="button" id="ae_rail_stage_analyze"
+                    onclick="AEApp.showMobileSidebar = false; AEApp.switchStage('analyze', '${this.escapeJs(activeSurvey.id)}')"
+                    ${this.currentStage === 'analyze' ? 'aria-current="page"' : ''}
+                    class="ae-rail-item">
+                    <span class="inline-flex items-center gap-2.5">
+                      <i class="fa-solid fa-chart-column text-[12px] w-4 text-center ${this.currentStage === 'analyze' ? 'text-[#247B50]' : 'text-[#525B56]'}" aria-hidden="true"></i>
+                      <span>Data</span>
+                    </span>
+                    <span class="text-[11px] tabular-nums font-medium px-1.5 py-0.5 rounded-[4px] ${this.currentStage === 'analyze' ? 'bg-[#247B50]/15 text-[#0D3520]' : 'text-[#525B56]'}">${activeRespCount}</span>
+                  </button>
+                  <button type="button" id="ae_rail_stage_team"
+                    onclick="AEApp.showMobileSidebar = false; AEApp.switchStage('team')"
+                    ${this.currentStage === 'team' ? 'aria-current="page"' : ''}
+                    class="ae-rail-item">
+                    <span class="inline-flex items-center gap-2.5">
+                      <i class="fa-solid fa-users-gear text-[12px] w-4 text-center ${this.currentStage === 'team' ? 'text-[#247B50]' : 'text-[#525B56]'}" aria-hidden="true"></i>
+                      <span>Field Team</span>
+                    </span>
+                  </button>
+                </nav>
+              </div>`
+            : ''
+        }
+
+        <!-- Bottom Sync & Field App Footer -->
+        <div class="mt-auto pt-3 border-t border-[#E4E7E4] space-y-2">
+          <div class="rounded-[8px] bg-white border border-[#E4E7E4] p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="inline-flex items-center gap-1.5 font-medium ${online ? 'text-[#111613]' : 'text-[#92400E]'}">
+                <span class="w-2 h-2 rounded-full ${online ? 'bg-[#247B50]' : 'bg-[#D97706]'}" aria-hidden="true"></span>
+                <span>${online ? 'Online' : 'Offline'}</span>
+              </span>
+              <span class="text-[11px] text-[#525B56] tabular-nums">${this.escapeHtml(lastSyncShort)}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="AEApp.triggerGoogleSheetsSync()"
+                ${isCurrentlySyncing ? 'disabled' : ''}
+                class="flex-1 h-7 px-2 rounded-[5px] bg-[#141A17] hover:bg-[#232C27] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 ae-press ${isCurrentlySyncing ? 'opacity-80 cursor-wait' : ''}">
+                <i class="fa-solid fa-arrows-rotate text-[10px] ${isCurrentlySyncing ? 'fa-spin' : ''}" aria-hidden="true"></i>
+                <span>${isCurrentlySyncing ? 'Syncing…' : totalPending > 0 ? `Sync (${totalPending})` : 'Sync now'}</span>
+              </button>
+              <button type="button" onclick="AEApp.openSyncSettingsModal()"
+                aria-label="Google Sheets sync settings"
+                title="Google Sheets sync settings"
+                class="w-7 h-7 rounded-[5px] border border-[#BFC8C1] bg-white hover:bg-[#F4F6F4] text-[#525B56] hover:text-[#111613] inline-flex items-center justify-center ae-press">
+                <i class="fa-solid fa-gear text-[11px]" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+
+          <a href="./field.html${activeSurvey ? '?survey=' + encodeURIComponent(activeSurvey.id) : ''}"
+            class="w-full h-8 px-2.5 rounded-[7px] border border-[#BFC8C1] bg-white hover:bg-[#F3FBF6] hover:border-[#247B50] text-xs font-semibold text-[#111613] inline-flex items-center justify-between gap-2 ae-press">
+            <span class="inline-flex items-center gap-2">
+              <i class="fa-solid fa-mobile-screen-button text-[#247B50] text-[12px]" aria-hidden="true"></i>
+              <span>Field Collector PWA</span>
+            </span>
+            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-[#525B56]" aria-hidden="true"></i>
+          </a>
+        </div>
+      </div>
+    `;
+  },
+
   renderHeaderBar(currentUser) {
     const headerEl = document.getElementById('ae_top_header');
     if (!headerEl) return;
@@ -1323,107 +1684,121 @@ window.AEApp = {
     const activeSurvey = window.aeStore.getSurveyById(this.activeSurveyId);
     const isAdmin = currentUser.role === 'admin';
     const isCurrentlySyncing = Boolean(this.isSyncing || (window.aeStore && window.aeStore._syncInFlight));
+    const stageLabels = {
+      dashboard: 'Projects',
+      design: 'Form',
+      collect: 'Collect',
+      analyze: 'Data',
+      team: 'Field Team'
+    };
+    const stageLabel = stageLabels[this.currentStage] || 'Projects';
 
     headerEl.innerHTML = `
-      <div class="max-w-[1340px] mx-auto px-3 sm:px-5 py-2 sm:py-0 sm:h-12 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4">
-        <!-- Left: Brand Identity & Workspace Scope -->
-        <div class="flex items-center gap-2.5 min-w-0 shrink-0">
-          <button onclick="AEApp.switchStage('dashboard')"
-            class="flex items-center gap-2.5 text-left focus:outline-none shrink-0 ae-press">
+      <div class="w-full px-3 sm:px-5 h-12 flex items-center justify-between gap-2 sm:gap-4">
+        <!-- Left: Mobile Sidebar Toggle + Brand Identity + Kobo-Style Breadcrumb -->
+        <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          ${
+            currentUser.role !== 'enumerator'
+              ? `<button type="button"
+                  id="ae_mobile_sidebar_btn"
+                  onclick="AEApp.toggleMobileSidebar()"
+                  aria-label="${this.showMobileSidebar ? 'Close navigation menu' : 'Open navigation menu'}"
+                  aria-expanded="${this.showMobileSidebar ? 'true' : 'false'}"
+                  aria-controls="ae_studio_sidebar"
+                  class="lg:hidden w-8 h-8 rounded-[6px] bg-white border border-[#BFC8C1] hover:bg-[#F4F6F4] text-[#111613] inline-flex items-center justify-center shrink-0 ae-press">
+                  <i class="fa-solid ${this.showMobileSidebar ? 'fa-xmark' : 'fa-bars'} text-xs" aria-hidden="true"></i>
+                </button>`
+              : ''
+          }
+          <button type="button" onclick="AEApp.switchStage('dashboard')"
+            aria-label="Go to Projects overview"
+            class="flex items-center gap-2 text-left shrink-0 ae-press rounded-[6px] px-1 py-0.5">
             <picture>
               <source srcset="./icons/agri_experience_logo.webp" type="image/webp" />
               <img src="./icons/agri_experience_logo.png"
                 alt="Agri Experience Limited"
-                width="66" height="28"
-                style="width: 66px; height: 28px; aspect-ratio: 66/28;"
-                class="h-7 w-[66px] object-contain shrink-0"
+                width="60" height="26"
+                style="width: 60px; height: 26px; aspect-ratio: 60/26;"
+                class="h-[26px] w-[60px] object-contain shrink-0"
                 onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';" />
             </picture>
             <span class="hidden w-6 h-6 rounded-[5px] bg-[#247B50] text-white items-center justify-center text-xs font-semibold">
-              <i class="fa-solid fa-seedling"></i>
+              <i class="fa-solid fa-seedling" aria-hidden="true"></i>
             </span>
             <span class="font-semibold text-sm text-[#111613] tracking-tight whitespace-nowrap">AE Survey</span>
-            <span class="hidden 2xl:inline text-xs text-[#525B56] whitespace-nowrap">· Agri Experience Kenya</span>
-          </button>
-        </div>
-
-        <!-- Center: Workflow Stage Tabs (Horizontally Scrollable on Mobile/Tablet with .no-scrollbar) -->
-        <nav class="order-3 sm:order-2 w-full sm:w-auto min-w-0 overflow-x-auto no-scrollbar scroll-smooth flex items-center justify-start sm:justify-center sm:h-12 gap-1 lg:gap-1.5 xl:gap-2 border-t sm:border-t-0 border-[#E4E7E4] pt-2 sm:pt-0 pb-1 sm:pb-0 -mx-3 sm:mx-0 px-3 sm:px-0" aria-label="Survey Workflow Stages">
-          <button onclick="AEApp.switchStage('dashboard')"
-            class="h-8 sm:h-full px-2 sm:px-2 lg:px-2.5 xl:px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap rounded-[5px] sm:rounded-none border-b-2 shrink-0 ae-press ${
-              this.currentStage === 'dashboard'
-                ? 'border-[#247B50] bg-white sm:bg-transparent text-[#111613] font-semibold'
-                : 'border-transparent text-[#525B56] hover:text-[#111613] font-medium'
-            }">
-            <i class="fa-solid fa-table-list text-[11px] ${this.currentStage === 'dashboard' ? 'text-[#247B50]' : 'text-[#646E68]'}"></i>
-            <span>Overview</span>
           </button>
 
+          <!-- Breadcrumb Context -->
           ${
-            isAdmin
-              ? `<button onclick="AEApp.switchStage('design')"
-                  class="h-8 sm:h-full px-2 sm:px-2 lg:px-2.5 xl:px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap rounded-[5px] sm:rounded-none border-b-2 shrink-0 ae-press ${
-                    this.currentStage === 'design'
-                      ? 'border-[#247B50] bg-white sm:bg-transparent text-[#111613] font-semibold'
-                      : 'border-transparent text-[#525B56] hover:text-[#111613] font-medium'
-                  }">
-                  <i class="fa-solid fa-sliders text-[11px] ${this.currentStage === 'design' ? 'text-[#247B50]' : 'text-[#646E68]'}"></i>
-                  <span>Builder</span>
-                </button>`
+            currentUser.role !== 'enumerator'
+              ? `<nav aria-label="Breadcrumb" class="hidden md:flex items-center gap-1.5 text-xs text-[#525B56] min-w-0 pl-2 border-l border-[#D6DDD8]">
+                  <button type="button" onclick="AEApp.switchStage('dashboard')"
+                    class="hover:text-[#111613] font-medium whitespace-nowrap ${this.currentStage === 'dashboard' ? 'text-[#111613] font-semibold' : ''}">
+                    Projects
+                  </button>
+                  ${
+                    this.currentStage !== 'dashboard' && activeSurvey
+                      ? `<i class="fa-solid fa-chevron-right text-[9px] text-[#7A857E]" aria-hidden="true"></i>
+                         <span class="truncate max-w-[240px] lg:max-w-[320px] font-medium text-[#111613]" title="${this.escapeAttr(activeSurvey.title)}">${this.escapeHtml(activeSurvey.title)}</span>
+                         <i class="fa-solid fa-chevron-right text-[9px] text-[#7A857E]" aria-hidden="true"></i>
+                         <span class="px-2 py-0.5 rounded-[4px] bg-[#E7F4EC] text-[#0D3520] font-semibold whitespace-nowrap">${this.escapeHtml(stageLabel)}</span>`
+                      : this.currentStage === 'team'
+                      ? `<i class="fa-solid fa-chevron-right text-[9px] text-[#7A857E]" aria-hidden="true"></i>
+                         <span class="px-2 py-0.5 rounded-[4px] bg-[#E7F4EC] text-[#0D3520] font-semibold whitespace-nowrap">Field Team</span>`
+                      : ''
+                  }
+                </nav>`
               : ''
           }
+        </div>
 
-          <button onclick="AEApp.switchStage('collect')"
-            class="h-8 sm:h-full px-2 sm:px-2 lg:px-2.5 xl:px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap rounded-[5px] sm:rounded-none border-b-2 shrink-0 ae-press ${
-              this.currentStage === 'collect'
-                ? 'border-[#247B50] bg-white sm:bg-transparent text-[#111613] font-semibold'
-                : 'border-transparent text-[#525B56] hover:text-[#111613] font-medium'
-            }">
-            <i class="fa-solid fa-clipboard-check text-[11px] ${this.currentStage === 'collect' ? 'text-[#247B50]' : 'text-[#646E68]'}"></i>
-            <span>Collect</span>
-          </button>
-
-          <button onclick="AEApp.switchStage('analyze')"
-            class="h-8 sm:h-full px-2 sm:px-2 lg:px-2.5 xl:px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap rounded-[5px] sm:rounded-none border-b-2 shrink-0 ae-press ${
-              this.currentStage === 'analyze'
-                ? 'border-[#247B50] bg-white sm:bg-transparent text-[#111613] font-semibold'
-                : 'border-transparent text-[#525B56] hover:text-[#111613] font-medium'
-            }">
-            <i class="fa-solid fa-chart-column text-[11px] ${this.currentStage === 'analyze' ? 'text-[#247B50]' : 'text-[#646E68]'}"></i>
-            <span>Analytics</span>
-          </button>
-
-          <button onclick="AEApp.switchStage('team')"
-            class="h-8 sm:h-full px-2 sm:px-2 lg:px-2.5 xl:px-3 text-xs inline-flex items-center gap-1.5 whitespace-nowrap rounded-[5px] sm:rounded-none border-b-2 shrink-0 ae-press ${
-              this.currentStage === 'team'
-                ? 'border-[#247B50] bg-white sm:bg-transparent text-[#111613] font-semibold'
-                : 'border-transparent text-[#525B56] hover:text-[#111613] font-medium'
-            }">
-            <i class="fa-solid fa-users-gear text-[11px] ${this.currentStage === 'team' ? 'text-[#247B50]' : 'text-[#646E68]'}"></i>
-            <span>Team</span>
-          </button>
-        </nav>
-
-        <!-- Right: Mobile Controls (<sm) & Desktop Action Cluster (>=sm) -->
-        <div class="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Right: Clean Utility & Account Cluster -->
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           ${
             this.hasPendingCloudUpdates
-              ? `<button id="ae_cloud_refresh_pill" onclick="AEApp.refreshFromCloudBanner()"
+              ? `<button type="button" id="ae_cloud_refresh_pill" onclick="AEApp.refreshFromCloudBanner()"
                   title="New updates arrived from Google Sheets. Click to refresh."
                   class="h-8 px-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap bg-[#DCFAE5] hover:bg-[#BBF7D0] text-[#04250E] border border-[#247B50]/40 shrink-0 ae-press">
-                  <span class="w-1.5 h-1.5 rounded-full bg-[#247B50]"></span>
+                  <span class="w-1.5 h-1.5 rounded-full bg-[#247B50]" aria-hidden="true"></span>
                   <span>Updates · Refresh</span>
                 </button>`
               : ''
           }
-          <!-- Mobile Sync Button -->
-          <button onclick="AEApp.triggerGoogleSheetsSync()"
+
+          ${
+            !this.isAppInstalled
+              ? `<button type="button" onclick="AEApp.promptInstall()"
+                  title="Install AE Survey as an app"
+                  aria-label="Install AE Survey app"
+                  class="hidden sm:inline-flex h-8 px-2.5 rounded-[6px] text-xs font-semibold items-center gap-1.5 whitespace-nowrap bg-white border border-[#BFC8C1] hover:bg-[#F4F6F4] text-[#111613] shrink-0 ae-press">
+                  <i class="fa-solid fa-download text-[11px] text-[#247B50]" aria-hidden="true"></i>
+                  <span class="hidden xl:inline">Install</span>
+                </button>`
+              : ''
+          }
+
+          <button type="button" onclick="AEApp.toggleSimulatedOffline()"
+            title="Toggle simulated offline mode"
+            aria-label="${online ? 'Online mode active. Click to simulate offline' : 'Offline mode active. Click to go online'}"
+            aria-pressed="${online ? 'false' : 'true'}"
+            class="h-8 px-2 sm:px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap border shrink-0 ae-press ${
+              online
+                ? 'bg-white border-[#BFC8C1] text-[#111613] hover:bg-[#F4F6F4]'
+                : 'bg-[#FFFBEB] border-[#D97706] text-[#92400E] font-semibold'
+            }">
+            <span class="w-1.5 h-1.5 rounded-full ${online ? 'bg-[#247B50]' : 'bg-[#D97706]'}" aria-hidden="true"></span>
+            <span class="hidden sm:inline">${online ? 'Online' : 'Offline'}</span>
+          </button>
+
+          <button type="button" onclick="AEApp.triggerGoogleSheetsSync()"
             ${isCurrentlySyncing ? 'disabled' : ''}
+            aria-label="${isCurrentlySyncing ? 'Synchronizing with Google Sheets' : totalPending > 0 ? `Sync ${totalPending} pending items with Google Sheets` : 'Synchronize with Google Sheets'}"
             title="Synchronize with Google Sheets"
-            class="sm:hidden h-8 px-2.5 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap bg-[#141A17] hover:bg-[#232C27] text-white ae-press ${
+            class="h-8 px-2.5 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap bg-[#141A17] hover:bg-[#232C27] text-white shrink-0 ae-press ${
               isCurrentlySyncing ? 'opacity-80 cursor-wait' : ''
             }">
-            <i class="fa-solid fa-arrows-rotate text-[11px] ${isCurrentlySyncing ? 'fa-spin' : ''}"></i>
+            <i class="fa-solid fa-arrows-rotate text-[11px] ${isCurrentlySyncing ? 'fa-spin' : ''}" aria-hidden="true"></i>
+            <span class="hidden sm:inline">${isCurrentlySyncing ? 'Syncing…' : 'Sync'}</span>
             ${
               totalPending > 0
                 ? `<span class="px-1.5 py-0.5 rounded-[4px] bg-[#FFFBEB] text-[#92400E] text-[10px] font-bold tabular-nums">${totalPending}</span>`
@@ -1431,91 +1806,26 @@ window.AEApp = {
             }
           </button>
 
-          <!-- Mobile Studio Menu Trigger -->
-          <button onclick="AEApp.toggleStudioMobileMenu()"
-            id="ae_studio_mobile_btn"
-            aria-label="Open Studio Operations Menu"
-            class="sm:hidden h-8 px-2.5 rounded-[6px] bg-white border border-[#CFD5D0] hover:bg-[#F4F6F4] text-[#111613] text-xs font-semibold inline-flex items-center gap-1.5 ae-press">
-            <span class="px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${
+          <!-- Authenticated User Identity Pill & Sign Out -->
+          <div class="flex items-center gap-1.5 pl-1.5 sm:pl-2 border-l border-[#D6DDD8] shrink-0">
+            <button type="button" onclick="AEApp.openAddPersonnelModal('${this.escapeJs(currentUser.id)}')"
+              title="Edit My Profile & Credentials (${this.escapeAttr(currentUser.fullName)})"
+              aria-label="Edit profile for ${this.escapeAttr(currentUser.fullName)}"
+              class="hidden md:flex flex-col text-right hover:opacity-80 transition-opacity ae-press cursor-pointer rounded-[4px] px-1">
+              <span class="text-xs font-semibold text-[#111613] leading-tight truncate max-w-[140px]">${this.escapeHtml(currentUser.fullName)}</span>
+              <span class="text-[10px] text-[#525B56] leading-tight">${this.escapeHtml(currentUser.county || 'Kenya')}</span>
+            </button>
+            <span class="hidden sm:inline-flex px-2 py-0.5 rounded-[4px] text-[11px] font-semibold shrink-0 ${
               isAdmin ? 'bg-[#DCFAE5] text-[#04250E]' : 'bg-[#EFF6FF] text-[#1E40AF]'
             }">
-              ${this.escapeHtml(currentUser.role.toUpperCase())}
+              ${this.escapeHtml(currentUser.role)}
             </span>
-            <i class="fa-solid fa-bars text-xs text-[#525B56]"></i>
-          </button>
-
-          <!-- Desktop-Only Action Cluster (hidden on sm: and below) -->
-          <div class="hidden sm:flex items-center gap-1.5 lg:gap-2 shrink-0">
-            ${
-              !this.isAppInstalled
-                ? `<button onclick="AEApp.promptInstall()"
-                    title="Install AE Survey as an app"
-                    class="h-8 px-2 lg:px-2.5 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap bg-white border border-[#CFD5D0] hover:bg-[#F4F6F4] text-[#111613] shrink-0 ae-press">
-                    <i class="fa-solid fa-download text-[11px] text-[#247B50]"></i>
-                    <span class="hidden xl:inline">Install</span>
-                  </button>`
-                : ''
-            }
-
-            <a href="./field.html${activeSurvey ? '?survey=' + encodeURIComponent(activeSurvey.id) : ''}"
-              title="Open Mobile Field App"
-              class="h-8 px-2 lg:px-2.5 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap bg-[#247B50] hover:bg-[#1F6A45] text-white shrink-0 ae-press">
-              <i class="fa-solid fa-mobile-screen-button text-[11px]"></i>
-              <span class="hidden 2xl:inline">Field App</span>
-            </a>
-
-            <button onclick="AEApp.toggleSimulatedOffline()"
-              title="Toggle offline mode"
-              class="h-8 px-2 lg:px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap border shrink-0 ae-press ${
-                online
-                  ? 'bg-white border-[#CFD5D0] text-[#111613]'
-                  : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E] font-semibold'
-              }">
-              <span class="w-1.5 h-1.5 rounded-full ${online ? 'bg-[#247B50]' : 'bg-[#D97706]'}"></span>
-              <span class="hidden 2xl:inline">${online ? 'Online' : 'Offline'}</span>
+            <button type="button" onclick="AEApp.handleLogout()"
+              title="Sign Out (${this.escapeAttr(currentUser.fullName)})"
+              aria-label="Sign out"
+              class="w-8 h-8 rounded-[6px] bg-white hover:bg-[#FFEDEA] text-[#525B56] hover:text-[#C4242A] flex items-center justify-center border border-[#BFC8C1] shrink-0 ae-press">
+              <i class="fa-solid fa-arrow-right-from-bracket text-xs" aria-hidden="true"></i>
             </button>
-
-            <button onclick="AEApp.triggerGoogleSheetsSync()"
-              ${isCurrentlySyncing ? 'disabled' : ''}
-              class="h-8 px-2 lg:px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap bg-[#141A17] hover:bg-[#232C27] text-white shrink-0 ae-press ${
-                isCurrentlySyncing ? 'opacity-80 cursor-wait' : ''
-              }">
-              <i class="fa-solid fa-arrows-rotate text-[11px] ${isCurrentlySyncing ? 'fa-spin' : ''}"></i>
-              <span class="hidden xl:inline">${isCurrentlySyncing ? 'Syncing…' : 'Sync'}</span>
-              ${
-                totalPending > 0
-                  ? `<span class="px-1.5 py-0.5 rounded-[4px] bg-[#FFFBEB] text-[#92400E] text-[11px] font-semibold tabular-nums">${totalPending}</span>`
-                  : ''
-              }
-            </button>
-
-            <button onclick="AEApp.openSyncSettingsModal()"
-              title="${isAdmin ? 'Google Sheets & GAS Backend Settings' : 'Google Sheets & GAS Backend (Read-only)'}"
-              aria-label="Google Sheets & GAS Backend Settings"
-              class="w-8 h-8 rounded-[6px] bg-white hover:bg-[#EAECE9] text-[#525B56] hover:text-[#111613] flex items-center justify-center border border-[#CFD5D0] shrink-0 ae-press">
-              <i class="fa-solid fa-table text-xs"></i>
-            </button>
-
-            <!-- Authenticated User Identity Pill & Sign Out -->
-            <div class="flex items-center gap-1.5 pl-2 border-l border-[#CFD5D0] shrink-0">
-              <button type="button" onclick="AEApp.openAddPersonnelModal('${currentUser.id}')"
-                title="Edit My Profile &amp; Credentials (${this.escapeAttr(currentUser.fullName)})"
-                class="hidden lg:flex flex-col text-right hover:opacity-80 transition-opacity ae-press cursor-pointer">
-                <span class="text-xs font-semibold text-[#111613] leading-tight truncate max-w-[140px]">${this.escapeHtml(currentUser.fullName)}</span>
-                <span class="text-[10px] text-[#525B56] leading-tight">${this.escapeHtml(currentUser.county || 'Kenya')}</span>
-              </button>
-              <span class="px-2 py-0.5 rounded-[4px] text-[11px] font-bold shrink-0 ${
-                isAdmin ? 'bg-[#DCFAE5] text-[#04250E]' : 'bg-[#EFF6FF] text-[#1E40AF]'
-              }">
-                ${this.escapeHtml(currentUser.role)}
-              </span>
-              <button onclick="AEApp.handleLogout()"
-                title="Sign Out (${this.escapeAttr(currentUser.fullName)})"
-                aria-label="Sign Out"
-                class="w-8 h-8 rounded-[6px] bg-white hover:bg-[#FFEDEA] text-[#525B56] hover:text-[#C4242A] flex items-center justify-center border border-[#CFD5D0] shrink-0 ae-press">
-                <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i>
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -1814,13 +2124,23 @@ window.AEApp = {
 
     return `
       <div class="space-y-6">
-        <!-- 1. App Title Row (No marketing hero banner, no eyebrow pill) -->
+        <!-- 1. Kobo-Style Workspace Header (Clean title + focused actions, zero toolbar clutter) -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#EFEFEF]">
           <div>
             <div class="flex flex-wrap items-center gap-2.5">
-              <h1 class="text-[24px] font-semibold text-[#111613] tracking-tight leading-tight">Surveys</h1>
-              <span class="inline-flex items-center gap-1.5 text-xs text-[#525B56]">
-                <span class="w-1.5 h-1.5 rounded-full ${queuedCount > 0 ? 'bg-[#D97706]' : 'bg-[#247B50]'}"></span>
+              <h1 class="text-[24px] font-semibold text-[#111613] tracking-tight leading-tight">
+                ${
+                  this.statusFilter === 'Active'
+                    ? 'Deployed projects'
+                    : this.statusFilter === 'Draft'
+                    ? 'Draft projects'
+                    : this.statusFilter === 'Archived'
+                    ? 'Archived projects'
+                    : 'Projects'
+                }
+              </h1>
+              <span class="inline-flex items-center gap-1.5 text-xs text-[#525B56] px-2 py-0.5 rounded-full bg-[#F4F6F4] border border-[#E4E7E4]">
+                <span class="w-1.5 h-1.5 rounded-full ${queuedCount > 0 ? 'bg-[#D97706]' : 'bg-[#247B50]'}" aria-hidden="true"></span>
                 <span>${this.escapeHtml(lastSyncText)}</span>
               </span>
             </div>
@@ -1832,43 +2152,28 @@ window.AEApp = {
                     : `All ${responses.length} responses synced for ${this.escapeHtml(activeScopeSurvey.title)}.`
                   : queuedCount > 0
                   ? `${queuedCount} ${queuedCount === 1 ? 'response' : 'responses'} stored locally and waiting to sync.`
-                  : `All ${allResponses.length} responses synced across ${surveys.length} surveys.`
+                  : `All ${allResponses.length} responses synced across ${surveys.length} projects.`
               }
             </p>
           </div>
 
           <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <button onclick="AEApp.openSyncSettingsModal()"
-              class="h-8 px-3 rounded-[6px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#CFD5D0] ae-press">
-              <i class="fa-solid fa-link text-[11px] text-[#525B56]"></i>
+            <button type="button" onclick="AEApp.openSyncSettingsModal()"
+              class="h-9 px-3 rounded-[7px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#BFC8C1] ae-press">
+              <i class="fa-solid fa-link text-[11px] text-[#525B56]" aria-hidden="true"></i>
               <span>Sync settings</span>
             </button>
             ${
               isAdmin
-                ? `<button onclick="AEApp.openTemplateLibraryModal()"
-                    class="h-8 px-3 rounded-[6px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#CFD5D0] ae-press">
-                    <i class="fa-solid fa-layer-group text-[11px] text-[#247B50]"></i>
-                    <span>Templates</span>
+                ? `<button type="button" onclick="AEApp.openImportCsvModal(null, 'new_dataset')"
+                    class="h-9 px-3 rounded-[7px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#BFC8C1] ae-press">
+                    <i class="fa-solid fa-file-import text-[11px] text-[#247B50]" aria-hidden="true"></i>
+                    <span>Import data</span>
                   </button>
-                  <button onclick="AEApp.openAiSurveyModal()"
-                    class="h-8 px-3 rounded-[6px] bg-[#F3FBF6] hover:bg-[#DCFAE5] text-[#04250E] font-semibold text-xs inline-flex items-center gap-1.5 border border-[#247B50]/40 ae-press">
-                    <i class="fa-solid fa-sparkles text-[11px] text-[#247B50]"></i>
-                    <span>AI / Upload Doc</span>
-                  </button>
-                  <button onclick="AEApp.openImportCsvModal(null, 'new_dataset')"
-                    class="h-8 px-3 rounded-[6px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#CFD5D0] ae-press">
-                    <i class="fa-solid fa-file-import text-[11px] text-[#247B50]"></i>
-                    <span>Import Dataset</span>
-                  </button>
-                  <button onclick="AEApp.openPasteOutlineModal()"
-                    class="h-8 px-3 rounded-[6px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#CFD5D0] ae-press">
-                    <i class="fa-solid fa-wand-magic-sparkles text-[11px] text-[#247B50]"></i>
-                    <span>Paste outline</span>
-                  </button>
-                  <button onclick="AEApp.createBlankSurvey()"
-                    class="h-8 px-3.5 rounded-[6px] bg-[#141A17] hover:bg-[#232C27] text-white font-medium text-xs inline-flex items-center gap-1.5 ae-press">
-                    <i class="fa-solid fa-plus text-[11px]"></i>
-                    <span>New survey</span>
+                  <button type="button" onclick="AEApp.openNewProjectChooserModal()"
+                    class="h-9 px-4 rounded-[7px] bg-[#247B50] hover:bg-[#1E6944] text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-sm ae-press">
+                    <i class="fa-solid fa-plus text-[11px]" aria-hidden="true"></i>
+                    <span>New project</span>
                   </button>`
                 : ''
             }
@@ -2107,7 +2412,7 @@ window.AEApp = {
               <div class="lg:col-span-5 lg:border-l lg:border-[#EFEFEF] lg:pl-6 space-y-3 min-w-0">
                 <div class="flex items-center justify-between gap-2">
                   <div class="min-w-0">
-                    <h3 class="text-base font-semibold text-[#111613]">Recent activity</h3>
+                    <h2 class="text-base font-semibold text-[#111613]">Recent activity</h2>
                     <p class="text-xs text-[#525B56]">
                       ${
                         this.selectedOverviewMetric === 'synced'
@@ -2169,38 +2474,40 @@ window.AEApp = {
           </div>
         </section>
 
-        <!-- 3. Survey Instruments Table (Sentence-case 12px headers, right-aligned tabular figures, no zebra) -->
+        <!-- 3. Kobo-Style Projects Table (Sentence-case 12px headers, right-aligned tabular figures, no zebra) -->
         <section class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-baseline gap-2.5">
-              <h2 class="text-[18px] font-medium text-[#111613]">All surveys</h2>
-              <span class="text-xs text-[#646E68] tabular-nums">${filteredSurveys.length} of ${surveys.length}</span>
+              <h2 class="text-[18px] font-semibold text-[#111613] tracking-tight">Project directory</h2>
+              <span class="text-xs text-[#525B56] tabular-nums">${filteredSurveys.length} of ${surveys.length}</span>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
               <div class="relative">
-                <i class="fa-solid fa-magnifying-glass text-xs text-[#646E68] absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <i class="fa-solid fa-magnifying-glass text-xs text-[#525B56] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true"></i>
                 <input type="text"
                   id="ae_dashboard_search_input"
                   maxlength="100"
-                  aria-label="Filter surveys by title or category"
+                  aria-label="Search projects by title or category"
                   value="${this.escapeAttr(this.searchQuery)}"
                   oninput="AEApp.setDashboardSearch(this.value)"
-                  placeholder="Search surveys…"
-                  class="pl-8 pr-3 h-8 w-56 rounded-[6px] bg-white border border-[#CFD5D0] text-xs text-[#111613] placeholder-[#646E68] focus:outline-none focus:border-[#247B50]" />
+                  placeholder="Search projects…"
+                  class="pl-8 pr-3 h-8 w-56 rounded-[6px] bg-white border border-[#BFC8C1] text-xs text-[#111613] placeholder-[#525B56] focus:border-[#247B50]" />
               </div>
 
-              <div class="inline-flex rounded-[6px] border border-[#CFD5D0] bg-[#F8F9F8] p-0.5">
+              <div role="group" aria-label="Filter projects by status" class="inline-flex rounded-[6px] border border-[#BFC8C1] bg-[#F8F9F8] p-0.5">
                 ${['All', 'Active', 'Draft', 'Closed', 'Archived']
                   .map(
                     (st) => `
-                  <button onclick="AEApp.setDashboardStatusFilter('${st}')"
+                  <button type="button" id="ae_status_filter_${st}"
+                    onclick="AEApp.setDashboardStatusFilter('${st}')"
+                    aria-pressed="${this.statusFilter === st ? 'true' : 'false'}"
                     class="px-2.5 h-7 rounded-[5px] text-xs font-medium transition-colors ${
                       this.statusFilter === st
-                        ? 'bg-white text-[#111613] font-semibold border border-[#E4E7E4]'
+                        ? 'bg-white text-[#111613] font-semibold border border-[#D6DDD8] shadow-xs'
                         : 'text-[#525B56] hover:text-[#111613]'
                     }">
-                    ${st}
+                    ${st === 'Active' ? 'Deployed' : st}
                   </button>
                 `
                   )
@@ -2343,28 +2650,32 @@ window.AEApp = {
               : ''
           }
 
-          <div class="hidden sm:block ae-card rounded-[8px] overflow-x-auto">
+          <div class="hidden sm:block ae-card rounded-[10px] overflow-x-auto">
             <table class="w-full text-left border-collapse">
+              <caption class="sr-only">Survey projects directory</caption>
               <thead>
-                <tr class="border-b border-[#E4E7E4] h-10 text-xs font-normal text-[#525B56]">
+                <tr class="border-b border-[#E4E7E4] bg-[#FAFBF9] h-10 text-xs font-medium text-[#525B56]">
                   ${
                     isAdmin
-                      ? `<th class="py-2 pl-4 pr-1 w-8">
-                          <input type="checkbox"
-                            aria-label="Select all visible surveys"
-                            ${filteredSurveys.length > 0 && filteredSurveys.every((s) => (this.selectedSurveyIds || []).includes(s.id)) ? 'checked' : ''}
-                            onchange="AEApp.toggleSelectAllSurveys(this.checked)"
-                            class="accent-[#247B50] w-3.5 h-3.5 rounded cursor-pointer" />
+                      ? `<th scope="col" class="py-1.5 pl-3 pr-1 w-10">
+                          <label class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] cursor-pointer rounded-[5px] hover:bg-[#E9EEEA]">
+                            <input type="checkbox"
+                              id="ae_select_all_surveys_cb"
+                              aria-label="Select all visible projects"
+                              ${filteredSurveys.length > 0 && filteredSurveys.every((s) => (this.selectedSurveyIds || []).includes(s.id)) ? 'checked' : ''}
+                              onchange="AEApp.toggleSelectAllSurveys(this.checked)"
+                              class="accent-[#247B50] w-4 h-4 rounded cursor-pointer" />
+                          </label>
                         </th>`
                       : ''
                   }
-                  <th class="py-2 ${isAdmin ? 'pl-2' : 'pl-4'} pr-3 font-normal">Survey</th>
-                  <th class="py-2 px-3 font-normal">Status</th>
-                  <th class="py-2 px-3 font-normal text-right">Questions</th>
-                  <th class="py-2 px-3 font-normal text-right">Responses</th>
-                  <th class="py-2 px-3 font-normal text-right">Pending</th>
-                  <th class="py-2 px-3 font-normal text-right">Updated</th>
-                  <th class="py-2 pl-3 pr-4 font-normal text-right">Actions</th>
+                  <th scope="col" class="py-2 ${isAdmin ? 'pl-2' : 'pl-4'} pr-3 font-medium">Project name</th>
+                  <th scope="col" class="py-2 px-3 font-medium">Status</th>
+                  <th scope="col" class="py-2 px-3 font-medium text-right">Questions</th>
+                  <th scope="col" class="py-2 px-3 font-medium text-right">Submissions</th>
+                  <th scope="col" class="py-2 px-3 font-medium text-right">Pending</th>
+                  <th scope="col" class="py-2 px-3 font-medium text-right">Modified</th>
+                  <th scope="col" class="py-2 pl-3 pr-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-[#EFEFEF] text-sm">
@@ -2420,41 +2731,53 @@ window.AEApp = {
     const isAdmin = currentUser && currentUser.role === 'admin';
 
     const isSelected = Array.isArray(this.selectedSurveyIds) && this.selectedSurveyIds.includes(s.id);
+    const isActiveProject = this.activeSurveyId === s.id;
+    const statusLabel = s.status === 'Active' ? 'Deployed' : s.status;
 
     return `
-      <tr class="ae-row-hover ${isSelected ? 'bg-[#DCFAE5]/25' : ''}">
+      <tr class="ae-row-hover group ${isSelected ? 'bg-[#E7F4EC]/50' : isActiveProject ? 'bg-[#FAFDFB]' : ''}">
         ${
           isAdmin
-            ? `<td class="py-3.5 pl-4 pr-1 w-8 align-middle">
-                <input type="checkbox"
-                  aria-label="Select ${this.escapeAttr(s.title)}"
-                  ${isSelected ? 'checked' : ''}
-                  onchange="AEApp.toggleSurveySelection('${this.escapeJs(s.id)}')"
-                  class="accent-[#247B50] w-3.5 h-3.5 rounded cursor-pointer" />
+            ? `<td class="py-2.5 pl-3 pr-1 w-10 align-middle">
+                <label class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] cursor-pointer rounded-[5px] hover:bg-[#E9EEEA]">
+                  <input type="checkbox"
+                    id="ae_row_cb_${this.escapeAttr(s.id)}"
+                    aria-label="Select ${this.escapeAttr(s.title)}"
+                    ${isSelected ? 'checked' : ''}
+                    onchange="AEApp.toggleSurveySelection('${this.escapeJs(s.id)}')"
+                    class="accent-[#247B50] w-4 h-4 rounded cursor-pointer" />
+                </label>
               </td>`
             : ''
         }
         <td class="py-3.5 ${isAdmin ? 'pl-2' : 'pl-4'} pr-3 max-w-md">
-          <button onclick="${isAdmin ? `AEApp.switchStage('design', '${s.id}')` : `AEApp.switchStage('collect', '${s.id}')`}"
-            class="text-left font-semibold text-sm text-[#111613] hover:text-[#247B50] block truncate">
-            ${this.escapeHtml(s.title)}
-          </button>
+          <div class="flex items-center gap-2 min-w-0">
+            <button type="button" onclick="${isAdmin ? `AEApp.switchStage('design', '${this.escapeJs(s.id)}')` : `AEApp.switchStage('collect', '${this.escapeJs(s.id)}')`}"
+              class="text-left font-semibold text-sm text-[#111613] hover:text-[#247B50] block truncate">
+              ${this.escapeHtml(s.title)}
+            </button>
+          </div>
           <div class="text-xs text-[#525B56] mt-0.5 truncate">
-            ${this.escapeHtml(s.category || 'General')} · ${s.pages.length} ${s.pages.length === 1 ? 'page' : 'pages'} · ${this.escapeHtml(s.description || '')}
+            ${this.escapeHtml(s.category || 'General')} · ${s.pages.length} ${s.pages.length === 1 ? 'page' : 'pages'}${s.description ? ` · ${this.escapeHtml(s.description)}` : ''}
           </div>
         </td>
 
         <td class="py-3.5 px-3 whitespace-nowrap">
-          <span class="inline-flex items-center px-2 py-0.5 rounded-[4px] text-xs font-medium ${
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ${
             s.status === 'Active'
               ? 'bg-[#DCFAE5] text-[#04250E]'
               : s.status === 'Draft'
               ? 'bg-[#FFFBEB] text-[#92400E]'
               : s.status === 'Archived'
-              ? 'bg-[#F4F6F4] text-[#646E68] border border-[#CFD5D0]'
+              ? 'bg-[#F4F6F4] text-[#525B56] border border-[#BFC8C1]'
               : 'bg-[#EAECE9] text-[#525B56]'
           }">
-            ${s.status === 'Archived' ? '<i class="fa-solid fa-box-archive mr-1 text-[10px]"></i>' : ''}${this.escapeHtml(s.status)}
+            ${
+              s.status === 'Archived'
+                ? '<i class="fa-solid fa-box-archive text-[10px]" aria-hidden="true"></i>'
+                : `<span class="w-1.5 h-1.5 rounded-full ${s.status === 'Active' ? 'bg-[#247B50]' : s.status === 'Draft' ? 'bg-[#D97706]' : 'bg-[#525B56]'}" aria-hidden="true"></span>`
+            }
+            <span>${this.escapeHtml(statusLabel)}</span>
           </span>
         </td>
 
@@ -2463,15 +2786,15 @@ window.AEApp = {
         </td>
 
         <td class="py-3.5 px-3 text-right tabular-nums">
-          <div class="text-sm font-medium text-[#111613]">${synced}</div>
-          <div class="text-xs text-[#646E68]">of ${sResponses.length} total</div>
+          <div class="text-sm font-semibold text-[#111613]">${sResponses.length}</div>
+          <div class="text-[11px] text-[#525B56]">${synced} synced</div>
         </td>
 
         <td class="py-3.5 px-3 text-right tabular-nums">
           ${
             unsynced > 0
               ? `<span class="inline-flex items-center px-2 py-0.5 rounded-[4px] text-xs font-medium bg-[#FFFBEB] text-[#92400E]">${unsynced} queued</span>`
-              : `<span class="text-xs text-[#646E68]">0</span>`
+              : `<span class="text-xs text-[#525B56]">0</span>`
           }
         </td>
 
@@ -2480,21 +2803,24 @@ window.AEApp = {
         </td>
 
         <td class="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-          <div class="inline-flex items-center justify-end gap-1.5">
-            <button onclick="AEApp.switchStage('analyze', '${s.id}')"
-              class="h-7 px-3 rounded-[5px] bg-[#141A17] hover:bg-[#232C27] text-white text-xs font-semibold tabular-nums ae-press">
-              Analyze (${sResponses.length})
+          <div class="inline-flex items-center justify-end gap-2">
+            <button type="button" onclick="AEApp.switchStage('analyze', '${this.escapeJs(s.id)}')"
+              aria-label="Open Data analytics for ${this.escapeAttr(s.title)} (${sResponses.length} submissions)"
+              class="h-8 px-3 rounded-[6px] bg-[#141A17] hover:bg-[#232C27] text-white text-xs font-semibold tabular-nums ae-press">
+              Data (${sResponses.length})
             </button>
             ${
               isAdmin
-                ? `<button onclick="AEApp.switchStage('design', '${s.id}')"
-                    class="h-7 px-2.5 rounded-[5px] border border-[#CFD5D0] bg-white hover:bg-[#F4F6F4] text-xs font-medium text-[#111613] ae-press">
-                    Build
+                ? `<button type="button" onclick="AEApp.switchStage('design', '${this.escapeJs(s.id)}')"
+                    aria-label="Edit Form for ${this.escapeAttr(s.title)}"
+                    class="h-8 px-2.5 rounded-[6px] border border-[#BFC8C1] bg-white hover:bg-[#F4F6F4] text-xs font-medium text-[#111613] ae-press">
+                    Form
                   </button>`
                 : s.status === 'Archived'
-                ? `<span class="h-7 px-2.5 rounded-[5px] bg-[#F4F6F4] text-[#88928B] text-xs font-medium inline-flex items-center" title="Archived: Field collection locked">Locked</span>`
-                : `<button onclick="AEApp.switchStage('collect', '${s.id}')"
-                    class="h-7 px-2.5 rounded-[5px] border border-[#247B50] bg-white hover:bg-[#DCFAE5] text-xs font-medium text-[#247B50] ae-press">
+                ? `<span class="h-8 px-2.5 rounded-[6px] bg-[#F4F6F4] text-[#525B56] text-xs font-medium inline-flex items-center" title="Archived: Field collection locked">Locked</span>`
+                : `<button type="button" onclick="AEApp.switchStage('collect', '${this.escapeJs(s.id)}')"
+                    aria-label="Collect responses for ${this.escapeAttr(s.title)}"
+                    class="h-8 px-2.5 rounded-[6px] border border-[#247B50] bg-white hover:bg-[#DCFAE5] text-xs font-medium text-[#247B50] ae-press">
                     Collect
                   </button>`
             }
@@ -3413,8 +3739,89 @@ window.AEApp = {
     const modalRoot = document.getElementById('ae_modal_root');
     if (!modalRoot) return;
 
-    if (!this.showSyncModal && !this.showTemplatesModal && !this.showPasteOutlineModal && !this.showAiSurveyModal && !this.showImportCsvModal && !this.showVersionHistoryModal && !this.showAddPersonnelModal && !this.showAssignTaskModal && !this.showResetPinPersonnel && !this.showAssignTeamSurveyId && !this.showStudioMobileMenu) {
+    if (!this.showNewProjectModal && !this.showSyncModal && !this.showTemplatesModal && !this.showPasteOutlineModal && !this.showAiSurveyModal && !this.showImportCsvModal && !this.showVersionHistoryModal && !this.showAddPersonnelModal && !this.showAssignTaskModal && !this.showResetPinPersonnel && !this.showAssignTeamSurveyId && !this.showStudioMobileMenu) {
       modalRoot.innerHTML = '';
+      return;
+    }
+
+    if (this.showNewProjectModal) {
+      modalRoot.innerHTML = `
+        <div data-ui="modal-overlay"
+          onclick="if(event.target===this) AEApp.closeNewProjectChooserModal()"
+          class="fixed inset-0 z-50 ae-glass-scrim flex items-center justify-center p-4 overflow-y-auto">
+          <div data-ui="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ae_new_project_modal_title"
+            class="ae-glass-modal rounded-[16px] max-w-2xl w-full p-5 sm:p-6 space-y-5 ae-dialog-animate my-6">
+            <div class="flex items-start justify-between gap-3 border-b border-[#EFEFEF] pb-3.5">
+              <div>
+                <h2 id="ae_new_project_modal_title" class="text-lg font-semibold text-[#111613] tracking-tight">Create a new project</h2>
+                <p class="text-xs text-[#525B56] mt-0.5">Choose how you would like to build or import your survey instrument.</p>
+              </div>
+              <button type="button" onclick="AEApp.closeNewProjectChooserModal()" aria-label="Close create project dialog"
+                class="w-8 h-8 rounded-[6px] hover:bg-[#F4F6F4] text-[#525B56] hover:text-[#111613] inline-flex items-center justify-center ae-press">
+                <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button type="button" onclick="AEApp.closeNewProjectChooserModal(); AEApp.createBlankSurvey();"
+                class="ae-choice-card flex items-start gap-3.5 group">
+                <span class="w-10 h-10 rounded-[8px] bg-[#E7F4EC] text-[#247B50] inline-flex items-center justify-center shrink-0 text-base">
+                  <i class="fa-solid fa-pen-ruler" aria-hidden="true"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-[#111613] group-hover:text-[#247B50]">Build from scratch</div>
+                  <p class="text-xs text-[#525B56] mt-1 leading-relaxed">Design a custom questionnaire page-by-page in the interactive Form Builder.</p>
+                </div>
+              </button>
+
+              <button type="button" onclick="AEApp.closeNewProjectChooserModal(); AEApp.openAiSurveyModal();"
+                class="ae-choice-card flex items-start gap-3.5 group">
+                <span class="w-10 h-10 rounded-[8px] bg-[#E7F4EC] text-[#247B50] inline-flex items-center justify-center shrink-0 text-base">
+                  <i class="fa-solid fa-sparkles" aria-hidden="true"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-[#111613] group-hover:text-[#247B50]">AI / Upload document</div>
+                  <p class="text-xs text-[#525B56] mt-1 leading-relaxed">Generate questions from a prompt or upload a PDF, Word <code>.docx</code>, or photo.</p>
+                </div>
+              </button>
+
+              <button type="button" onclick="AEApp.closeNewProjectChooserModal(); AEApp.openImportCsvModal(null, 'new_dataset');"
+                class="ae-choice-card flex items-start gap-3.5 group">
+                <span class="w-10 h-10 rounded-[8px] bg-[#E7F4EC] text-[#247B50] inline-flex items-center justify-center shrink-0 text-base">
+                  <i class="fa-solid fa-file-import" aria-hidden="true"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-[#111613] group-hover:text-[#247B50]">Import external dataset</div>
+                  <p class="text-xs text-[#525B56] mt-1 leading-relaxed">Upload CSV, TSV, or JSON from Kobo, Excel, or APIs to auto-build schema &amp; analyze.</p>
+                </div>
+              </button>
+
+              <button type="button" onclick="AEApp.closeNewProjectChooserModal(); AEApp.openTemplateLibraryModal();"
+                class="ae-choice-card flex items-start gap-3.5 group">
+                <span class="w-10 h-10 rounded-[8px] bg-[#E7F4EC] text-[#247B50] inline-flex items-center justify-center shrink-0 text-base">
+                  <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-[#111613] group-hover:text-[#247B50]">Use a template</div>
+                  <p class="text-xs text-[#525B56] mt-1 leading-relaxed">Start from verified Agri Experience agricultural &amp; field-trial templates.</p>
+                </div>
+              </button>
+            </div>
+
+            <div class="pt-2 border-t border-[#EFEFEF] flex flex-wrap items-center justify-between gap-2 text-xs text-[#525B56]">
+              <button type="button" onclick="AEApp.closeNewProjectChooserModal(); AEApp.openPasteOutlineModal();"
+                class="inline-flex items-center gap-1.5 font-medium text-[#247B50] hover:underline">
+                <i class="fa-solid fa-wand-magic-sparkles text-[11px]" aria-hidden="true"></i>
+                <span>Or paste a plain-text survey outline</span>
+              </button>
+              <button type="button" onclick="AEApp.closeNewProjectChooserModal()"
+                class="h-8 px-3 rounded-[6px] border border-[#BFC8C1] bg-white hover:bg-[#F4F6F4] text-xs font-medium text-[#111613] ae-press">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
       return;
     }
 

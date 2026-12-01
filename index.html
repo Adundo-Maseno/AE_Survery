@@ -509,16 +509,20 @@
     @media print {
 
       #ae_top_header,
+      #ae_studio_sidebar,
+      #ae_sidebar_backdrop,
       #ae_toast_container,
       button {
         display: none !important;
       }
 
       body,
+      #ae_studio_frame,
       #ae_sheet_shell {
         background: #FFFFFF !important;
         border: none !important;
         margin: 0 !important;
+        display: block !important;
       }
     }
   </style>
@@ -533,11 +537,24 @@
   <!-- Tinted App Chrome Top Bar (48px) - Frosted Botanical Glass -->
   <header id="ae_top_header" class="sticky top-0 z-40 ae-glass-nav text-[#111613] transition-colors"></header>
 
-  <!-- Framed White Sheet Workspace (Inset 8px on desktop, 16px radius, 1px hairline edge, zero shadow) -->
-  <div id="ae_sheet_shell"
-    class="flex-1 bg-white sm:mx-2 sm:mb-2 sm:rounded-[16px] border-t sm:border border-[#E4E7E4] flex flex-col justify-between">
-    <main id="ae_main_viewport" tabindex="-1"
-      class="flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 py-6 focus:outline-none">
+  <!-- Kobo-Inspired Studio Frame: Collapsible Left Rail + Framed White Sheet Workspace -->
+  <div id="ae_studio_frame" class="flex-1 flex min-h-0 relative">
+    <!-- Mobile Sidebar Scrim -->
+    <div id="ae_sidebar_backdrop"
+      onclick="AEApp.closeMobileSidebar()"
+      aria-hidden="true"
+      class="hidden fixed inset-0 z-40 bg-[#141A17]/40 backdrop-blur-[2px] lg:hidden"></div>
+
+    <!-- Persistent Left App Rail (240px desktop, slide-over drawer < lg; hidden on Login & Public Report) -->
+    <aside id="ae_studio_sidebar"
+      aria-label="Studio navigation"
+      class="hidden shrink-0 flex-col bg-[#F4F6F4] border-r border-[#E4E7E4]/80 select-none"></aside>
+
+    <!-- Framed White Sheet Workspace (Inset 8px on desktop, 16px radius, 1px hairline edge, zero shadow) -->
+    <div id="ae_sheet_shell"
+      class="flex-1 min-w-0 bg-white sm:mx-2 sm:mb-2 sm:rounded-[16px] border-t sm:border border-[#E4E7E4] flex flex-col justify-between">
+      <main id="ae_main_viewport" tabindex="-1"
+        class="flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 py-6">
       <div class="py-8 px-4 flex flex-col items-center justify-center min-h-[70vh]">
         <div class="max-w-md w-full ae-card rounded-[16px] p-6 sm:p-8 space-y-6">
           <!-- Logo & Brand Header -->
@@ -639,15 +656,19 @@
           <button onclick="AEApp.openSyncSettingsModal()" class="text-[#247B50] font-medium hover:underline">
             Sheets sync (<code>Code.gs</code>)
           </button>
-          <span class="text-[#646E68]">v3.3.0</span>
+          <span class="text-[#525B56]">v3.4.0</span>
         </div>
       </div>
     </footer>
   </div>
+  </div>
+
+  <!-- Screen Reader Live Announcer -->
+  <div id="ae_sr_announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Modal Root & Toast Notification Stack -->
   <div id="ae_modal_root" data-ui="dialog"></div>
-  <div id="ae_toast_container" data-ui="toast" role="status" aria-live="polite" aria-atomic="true"
+  <div id="ae_toast_container" data-ui="toast" role="status" aria-live="polite"
     class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
   <!-- Application Scripts (Deferred for instant paint and non-blocking execution) -->

@@ -74,16 +74,106 @@
   .ae-press:active {
     transform: scale(0.985);
   }
+
+  /* Kobo-Inspired Studio Left Rail Navigation */
+  .ae-rail-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 36px;
+    padding: 0.375rem 0.625rem;
+    border-radius: 7px;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    color: #3D4742;
+    text-align: left;
+    transition:
+      background-color 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      color 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+
+  .ae-rail-item:active {
+    transform: scale(0.985);
+  }
+
+  .ae-rail-item[aria-current="page"],
+  .ae-rail-item.ae-rail-active {
+    background-color: #E7F4EC;
+    color: #0D3520;
+    font-weight: 600;
+  }
+
+  .ae-rail-item[aria-current="page"]::before,
+  .ae-rail-item.ae-rail-active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background-color: #247B50;
+  }
+
+  /* Kobo-Style Creation Choice Cards */
+  .ae-choice-card {
+    background-color: #FFFFFF;
+    border: 1px solid #D6DDD8;
+    border-radius: 10px;
+    padding: 1rem;
+    text-align: left;
+    transition:
+      border-color 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      background-color 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      box-shadow 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+
+  .ae-choice-card:active {
+    transform: scale(0.985);
+  }
+
+  /* Desktop Drawer / Sidebar Transition */
+  @keyframes aeSlideInLeft {
+    from {
+      opacity: 0;
+      transform: translateX(-16px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  .ae-sidebar-animate {
+    animation: aeSlideInLeft 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .ae-row-hover:hover {
-    background-color: #F8F9F8;
+    background-color: #F6F9F7;
   }
 
   .ae-card-hover:hover {
-    border-color: #B4BEB7;
-    box-shadow: 0 2px 6px rgba(17, 22, 19, 0.05);
+    border-color: #A6B4AB;
+    box-shadow: 0 2px 8px rgba(17, 22, 19, 0.06);
+  }
+
+  .ae-rail-item:hover:not([aria-current="page"]):not(.ae-rail-active) {
+    background-color: #E9EEEA;
+    color: #111613;
+  }
+
+  .ae-choice-card:hover {
+    border-color: #247B50;
+    background-color: #F7FCF9;
+    box-shadow: 0 4px 12px rgba(36, 123, 80, 0.08);
   }
 }
 

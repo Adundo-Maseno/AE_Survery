@@ -1049,5 +1049,74 @@ function test(name, fn) {
     assert.strictEqual(store.responses.filter((r) => r.surveyId === 'srv_imp_dedup').length, 3);
   });
 
+  // 25. Kobo-inspired Studio Sidebar & New Project Chooser Modal + Public Report isolation
+  await test('Studio left rail renders for admins, hides on login/public report, and opens 4-card New Project modal', () => {
+    const elements = {
+      ae_studio_sidebar: { className: '', innerHTML: '' },
+      ae_sidebar_backdrop: { classList: { hidden: true, add() { this.hidden = true; }, remove() { this.hidden = false; } } },
+      ae_modal_root: { innerHTML: '' },
+      ae_top_header: { innerHTML: '' }
+    };
+    const appSandbox = {
+      console, Date, Math, JSON, Object, Array, Set, Map, RegExp, Error, Promise, URLSearchParams, encodeURIComponent,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      document: { addEventListener: () => {}, getElementById: (id) => elements[id] || null },
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      navigator: { onLine: true, userAgent: 'Node-CI' },
+      location: { origin: 'https://ae-survey.pages.dev', pathname: '/index.html', search: '' },
+      aeStore: {
+        surveys: [
+          { id: 's1', title: 'Maize Harvest 2026', status: 'Active', pages: [{ questions: [{ id: 'q1' }] }] },
+          { id: 's2', title: 'Draft Trial', status: 'Draft', pages: [{ questions: [] }] }
+        ],
+        responses: [{ id: 'r1', surveyId: 's1', syncStatus: 'synced' }],
+        syncQueue: [],
+        settings: { lastSyncedAt: '2026-05-01T10:00:00Z' },
+        isEffectivelyOnline: () => true,
+        getSurveysForUser: () => appSandbox.aeStore.surveys,
+        getSurveyById: (id) => appSandbox.aeStore.surveys.find((s) => s.id === id) || null,
+        getQuestionsForSurvey: (s) => (s.pages || []).flatMap((p) => p.questions || []),
+        getResponsesForSurvey: () => [{ id: 'r1' }]
+      }
+    };
+    appSandbox.window = appSandbox;
+    vm.createContext(appSandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8'), appSandbox);
+    const app = appSandbox.AEApp;
+
+    app.isPublicReportMode = false;
+    app.currentStage = 'dashboard';
+    app.statusFilter = 'All';
+    app.activeSurveyId = 's1';
+    app.showMobileSidebar = false;
+
+    // 1. Admin user gets Kobo left rail
+    app.renderStudioSidebar({ id: 'ADM-01', role: 'admin', fullName: 'Moses' });
+    assert(elements.ae_studio_sidebar.innerHTML.includes('New project'), 'Admin rail must show New project CTA');
+    assert(elements.ae_studio_sidebar.innerHTML.includes('aria-current="page"'), 'Active rail filter must set aria-current="page"');
+    assert(elements.ae_studio_sidebar.innerHTML.includes('Maize Harvest 2026'), 'Rail must include active project switcher');
+
+    // 2. Public report mode must hide sidebar completely
+    app.isPublicReportMode = true;
+    app.renderStudioSidebar({ id: 'ADM-01', role: 'admin', fullName: 'Moses' });
+    assert.strictEqual(elements.ae_studio_sidebar.className, 'hidden');
+    assert.strictEqual(elements.ae_studio_sidebar.innerHTML, '');
+
+    // 3. Logged-out state must hide sidebar completely
+    app.isPublicReportMode = false;
+    app.renderStudioSidebar(null);
+    assert.strictEqual(elements.ae_studio_sidebar.className, 'hidden');
+
+    // 4. Unified 4-card New Project Chooser modal
+    app.showNewProjectModal = true;
+    app.renderModals();
+    assert(elements.ae_modal_root.innerHTML.includes('aria-labelledby="ae_new_project_modal_title"'), 'Modal must set aria-labelledby');
+    assert(elements.ae_modal_root.innerHTML.includes('Build from scratch'), 'Modal must include Build from scratch card');
+    assert(elements.ae_modal_root.innerHTML.includes('Import external dataset'), 'Modal must include Import external dataset card');
+    app.closeNewProjectChooserModal();
+    assert.strictEqual(app.showNewProjectModal, false);
+  });
+
   console.log(`\nALL ${passed} REGRESSION TESTS PASSED.`);
 })();
