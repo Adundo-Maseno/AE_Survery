@@ -1,17 +1,17 @@
-# Graph Report - AE_Survery  (2026-11-27)
+# Graph Report - AE_Survery  (2026-12-01)
 
 ## Corpus Check
-- 27 files · ~215,927 words
+- 27 files · ~220,451 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 2, .css 2, .gs 1)
 
 ## Summary
-- 1622 nodes · 3926 edges · 69 communities (58 shown, 11 thin omitted)
+- 1637 nodes · 3963 edges · 69 communities (59 shown, 10 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 47 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `2c220c2b`
+- Built from commit: `84b187db`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -23,19 +23,19 @@
 - i
 - P
 - app.js
-- t
+- Fs
 - showToast
 - z
 - analytics.js
-- .getDataset
-- sw.js
+- de
+- commitImportedCsvResponses
 - Os
 - t
 - askSurveyQuestion
 - en
 - db.js
 - A
-- Ks
+- .parse
 - Da
 - qa
 - ja
@@ -52,7 +52,7 @@
 - escapeHtml
 - $n
 - builder.js
-- setRunnerAnswer
+- e
 - templates.js
 - collector.js
 - i18n.js
@@ -62,7 +62,6 @@
 - C
 - ._computeLabelItems
 - qrcode.js
-- .isHorizontal
 - renderAnalyzeStage
 - cleanQuestionTitle
 - Qi
@@ -79,14 +78,14 @@
 - .isHorizontal
 - e
 - copyText
-- P
-- Ji
-- .getMinMax
-- I
+- downloadBlob
+- _update
+- wi
+- closePersonnelModals
 - runQuestionAiSummary
 
 ## God Nodes (most connected - your core abstractions)
-1. `render()` - 146 edges
+1. `render()` - 149 edges
 2. `AESurveyStore` - 108 edges
 3. `showToast()` - 90 edges
 4. `zs` - 73 edges
@@ -112,7 +111,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (69 total, 11 thin omitted)
+## Communities (69 total, 10 thin omitted)
 
 ### Community 0 - "AESurveyStore"
 Cohesion: 0.06
@@ -128,35 +127,43 @@ Nodes (111): addRepeatRow(), applyPendingCloudSurveyUpdate(), attachCanvasSignat
 
 ### Community 3 - "chart.umd.min.js"
 Cohesion: 0.03
-Nodes (40): add(), addControllers(), addPlugins(), addScales(), be(), beforeLayout(), Bi(), cn() (+32 more)
+Nodes (41): add(), addControllers(), addPlugins(), addScales(), be(), Bi(), dataset(), destroy() (+33 more)
 
 ### Community 4 - "i"
-Cohesion: 0.06
-Nodes (11): Ce(), ea(), fs(), i, k(), ra(), sa(), stop() (+3 more)
+Cohesion: 0.05
+Nodes (11): Bs(), Ce(), ea(), i, js(), k(), Ks, ra() (+3 more)
 
 ### Community 5 - "P"
-Cohesion: 0.11
-Nodes (11): at(), de(), dt(), Fa, g(), Ha(), ht(), lt() (+3 more)
+Cohesion: 0.08
+Nodes (19): at(), _calculateBarIndexPixels(), dt(), Fa, fi(), _getStackCount(), _getStackIndex(), _getStacks() (+11 more)
 
 ### Community 6 - "app.js"
-Cohesion: 0.04
-Nodes (69): addQuestionOption(), appendQuestionAfter(), appendSubQuestion(), clearAiSurveyFile(), clearSurveySelection(), closeAiSurveyModal(), closeImportCsvModal(), closeVersionHistoryModal() (+61 more)
+Cohesion: 0.06
+Nodes (74): RFC-2822, addQuestionOption(), appendQuestionAfter(), appendSubQuestion(), clearAiSurveyFile(), clearSurveySelection(), closeAiSurveyModal(), closeAssignTaskModal() (+66 more)
 
-### Community 7 - "t"
-Cohesion: 0.12
-Nodes (12): apply(), bt(), constructor(), describe(), Fe(), Fs, Ge(), _notify() (+4 more)
+### Community 7 - "Fs"
+Cohesion: 0.14
+Nodes (9): apply(), color(), constructor(), describe(), Fs, i(), ne(), oe() (+1 more)
 
 ### Community 8 - "showToast"
-Cohesion: 0.06
-Nodes (69): addQuestionToActivePage(), addSurveyPage(), applySurveyThemePreset(), archiveSurveyConfirm(), autoTranslateSurvey(), bulkArchiveSelectedSurveys(), bulkDeleteSelectedSurveys(), captureFieldGPS() (+61 more)
+Cohesion: 0.04
+Nodes (51): addQuestionToActivePage(), addSurveyPage(), applySurveyThemePreset(), archiveSurveyConfirm(), autoTranslateSurvey(), bulkArchiveSelectedSurveys(), bulkDeleteSelectedSurveys(), captureFieldGPS() (+43 more)
+
+### Community 9 - "z"
+Cohesion: 0.23
+Nodes (3): An(), Ci(), On
 
 ### Community 10 - "analytics.js"
 Cohesion: 0.03
 Nodes (28): analyzeVerbatims(), buildFilteredReportUrl(), clearQuestionSearchTimers(), _computeFieldOpsMetrics(), computeResponseScore(), computeStratifiedQuotas(), copyFilteredReportUrl(), deleteCustomTheme() (+20 more)
 
-### Community 12 - "sw.js"
-Cohesion: 0.20
-Nodes (12): ALLOWED_CDN_HOSTS, APP_SHELL_ASSETS, cleanAnswersForSwSync(), idbDeleteMany(), idbGetByKey(), idbPutMany(), idbReadAll(), isGoogleAppsScriptHost() (+4 more)
+### Community 11 - "de"
+Cohesion: 0.11
+Nodes (11): de(), Et(), It(), jt(), ke(), numeric(), rt(), se() (+3 more)
+
+### Community 12 - "commitImportedCsvResponses"
+Cohesion: 0.17
+Nodes (16): autoMapImportColumns(), coerceImportedValue(), commitImportedCsvResponses(), computeFnv1aHash(), _deriveDatasetTitleFromFileName(), _detectCsvDelimiter(), handleImportCsvFile(), inferSurveySchemaFromDataset() (+8 more)
 
 ### Community 14 - "t"
 Cohesion: 0.15
@@ -175,36 +182,32 @@ Cohesion: 0.09
 Nodes (31): RFC-6962, AE_DEFAULT_GAS_CONFIG, AE_STORAGE_KEYS, buildRecordDigestPayload(), canonicalStringify(), _collectSurveyQuestions(), computeRecordHash(), computeSyncFallbackHash() (+23 more)
 
 ### Community 18 - "A"
-Cohesion: 0.16
-Nodes (16): A(), afterDatasetsUpdate(), _e(), ei(), Gs(), H(), j(), je() (+8 more)
-
-### Community 19 - "Ks"
-Cohesion: 0.14
-Nodes (4): Bs(), js(), Ks, Xs()
+Cohesion: 0.13
+Nodes (20): A(), afterDatasetsUpdate(), _e(), ei(), Gs(), H(), He(), j() (+12 more)
 
 ### Community 20 - "Da"
-Cohesion: 0.09
-Nodes (11): beforeDatasetDraw(), beforeDatasetsDraw(), beforeDraw(), Da, kn(), mn(), vn(), v() (+3 more)
+Cohesion: 0.13
+Nodes (4): Da, mn(), xn(), yn
 
 ### Community 22 - "ja"
 Cohesion: 0.10
-Nodes (5): configure(), determineDataLimits(), getValueForPixel(), ja, Va
+Nodes (7): configure(), getPixelForTick(), getPixelForValue(), getValueForPixel(), ja, mt(), Va
 
 ### Community 23 - "Ji"
-Cohesion: 0.14
-Nodes (11): Ae(), as(), cs(), ds(), gs, hs(), ns(), os() (+3 more)
+Cohesion: 0.09
+Nodes (12): Ae(), as(), cs(), ds(), gs, hs(), Ji, ns() (+4 more)
 
 ### Community 25 - "handleGlobalKeydown"
-Cohesion: 0.12
-Nodes (21): cancelKioskPinPrompt(), closeAssignTeamModal(), closePasteOutlineModal(), closeSyncSettingsModal(), closeTemplateLibraryModal(), formatPendingSyncMeta(), getPendingSyncItems(), handleGlobalKeydown() (+13 more)
+Cohesion: 0.10
+Nodes (25): cancelKioskPinPrompt(), closeAssignTeamModal(), closePasteOutlineModal(), closeSyncSettingsModal(), closeTemplateLibraryModal(), formatPendingSyncMeta(), getPendingSyncItems(), handleGlobalKeydown() (+17 more)
 
 ### Community 26 - "report-export.js"
 Cohesion: 0.23
 Nodes (19): buildBlankQuestionnaireHTML(), buildExecutiveReportHTML(), buildSlideDeckHTML(), _cleanTitle(), _computeQuestionBreakdown(), _esc(), exportBlankFormPDF(), exportPDF() (+11 more)
 
 ### Community 28 - "I"
-Cohesion: 0.24
-Nodes (6): An(), Ci(), Di(), Nn(), wi(), z()
+Cohesion: 0.26
+Nodes (6): Di(), generateLabels(), I(), Nn(), ya(), z()
 
 ### Community 30 - "manifest.json"
 Cohesion: 0.12
@@ -223,16 +226,16 @@ Cohesion: 0.20
 Nodes (16): computeChannelAttribution(), computePortfolioRollup(), escapeAttr(), escapeHtml(), escapeJs(), exportPortfolioRollupCSV(), getOverviewSurveyMetric(), renderDashboard() (+8 more)
 
 ### Community 34 - "$n"
-Cohesion: 0.13
-Nodes (9): afterInit(), Fn(), hn(), jn(), ln(), $n, rn(), W() (+1 more)
+Cohesion: 0.16
+Nodes (6): afterInit(), Fn(), initialize(), jn(), $n, x()
 
 ### Community 35 - "builder.js"
 Cohesion: 0.13
 Nodes (14): getSavedLibraryQuestions(), QUESTION_TYPES_CATALOG, renderBuilder(), renderLibrarySidebar(), renderLiveSimulator(), renderLogicFlowMap(), renderPreFlightPanel(), renderQuestionBankSidebar() (+6 more)
 
-### Community 36 - "setRunnerAnswer"
-Cohesion: 0.50
-Nodes (4): recalculateRunnerCalculatedFields(), refreshPipedDom(), setRunnerAnswer(), setRunnerAnswerSilent()
+### Community 36 - "e"
+Cohesion: 0.22
+Nodes (9): beforeLayout(), cn(), da(), hn(), ln(), parseArrayData(), parsePrimitiveData(), rn() (+1 more)
 
 ### Community 37 - "templates.js"
 Cohesion: 0.52
@@ -255,16 +258,16 @@ Cohesion: 0.14
 Nodes (14): field.html (PWA Collector Shell), index.html (Admin Studio Shell), manifest.json (Admin PWA), manifest-collector.json (Field PWA), sw.js (Service Worker v3.43), Code.gs (Google Apps Script Backend), ADR 0001 Offline Chart.js, ADR 0002 Merkle Audit & SHA256 (+6 more)
 
 ### Community 42 - "m"
-Cohesion: 0.10
-Nodes (22): Ai(), ca(), da(), ft(), getMaxOverflow(), Gi(), gt(), hi() (+14 more)
+Cohesion: 0.09
+Nodes (25): Aa(), Ai(), ca(), draw(), Fe(), ft(), Ge(), getMaxOverflow() (+17 more)
 
 ### Community 43 - "C"
-Cohesion: 0.12
-Nodes (14): Aa(), C(), draw(), fi(), getPixelForTick(), getPixelForValue(), mi(), mt() (+6 more)
+Cohesion: 0.22
+Nodes (10): beforeDatasetDraw(), beforeDatasetsDraw(), beforeDraw(), C(), kn(), ot(), parse(), vn() (+2 more)
 
 ### Community 44 - "._computeLabelItems"
-Cohesion: 0.18
-Nodes (3): Es(), L(), Rs()
+Cohesion: 0.14
+Nodes (5): Es(), Is(), L(), Le(), Rs()
 
 ### Community 45 - "qrcode.js"
 Cohesion: 0.38
@@ -279,8 +282,8 @@ Cohesion: 0.22
 Nodes (20): cleanQuestionTitle(), exportExcelWorkbook(), exportQuestionCsv(), exportVerbatimCsv(), _extractMediaItems(), _extractResponseLocationValue(), formatAnswerDisplay(), _formatVerbatimDate() (+12 more)
 
 ### Community 50 - "ae"
-Cohesion: 0.07
-Nodes (18): ae, color(), ee(), Et(), ie(), It(), jt(), ke() (+10 more)
+Cohesion: 0.08
+Nodes (16): ae, ee(), ie(), te(), ALLOWED_CDN_HOSTS, APP_SHELL_ASSETS, cleanAnswersForSwSync(), idbDeleteMany() (+8 more)
 
 ### Community 52 - "mean"
 Cohesion: 0.14
@@ -291,8 +294,8 @@ Cohesion: 0.12
 Nodes (21): applyResponseAnswerEdit(), approveSingleResponse(), boot(), checkGeminiModelsHealth(), editResponseAnswerPrompt(), flagSingleResponse(), generateSurveyFromAiOrDoc(), getCurrentUser() (+13 more)
 
 ### Community 54 - ".buildOrUpdateElements"
-Cohesion: 0.16
-Nodes (6): ks(), Ms(), Ps(), Ss(), ws(), yt()
+Cohesion: 0.17
+Nodes (4): Ms(), Ps(), Ss(), yt()
 
 ### Community 55 - "_computeLongitudinalData"
 Cohesion: 0.22
@@ -307,12 +310,12 @@ Cohesion: 0.13
 Nodes (19): _buildAskSurveyContext(), _buildBriefingPlainText(), _buildNlpCacheKey(), _cachedAnalyzeVerbatims(), _cachedSynthesizeQuestionInsights(), computeQuestionSkipFunnel(), copyVerbatimBriefing(), generateAndPublishAiBrief() (+11 more)
 
 ### Community 58 - "updateElements"
-Cohesion: 0.22
-Nodes (8): _calculateBarIndexPixels(), _calculateBarValuePixels(), _getRuler(), _getStackCount(), _getStackIndex(), _getStacks(), updateElements(), wt()
+Cohesion: 0.20
+Nodes (6): _calculateBarValuePixels(), _getRuler(), _s(), updateElements(), wt(), ys()
 
 ### Community 59 - ".getLabels"
-Cohesion: 0.33
-Nodes (3): buildTicks(), ia(), init()
+Cohesion: 0.20
+Nodes (5): buildTicks(), determineDataLimits(), g(), ia(), init()
 
 ### Community 60 - "run-tests.js"
 Cohesion: 0.11
@@ -323,48 +326,48 @@ Cohesion: 0.36
 Nodes (3): Ln, _refresh(), start()
 
 ### Community 62 - "e"
-Cohesion: 0.25
-Nodes (6): e, getCenterPoint(), inRange(), pt(), tooltipPosition(), ut()
+Cohesion: 0.15
+Nodes (11): bt(), e, getCenterPoint(), inRange(), _notify(), pt(), Qa(), t() (+3 more)
 
 ### Community 63 - "copyText"
 Cohesion: 0.40
 Nodes (5): copyLiveReportLink(), copyText(), generateSurveyInvites(), getLiveReportUrl(), openLiveReport()
 
-### Community 65 - "Ji"
-Cohesion: 0.12
-Nodes (7): addElements(), Ji, ki(), qi(), Ui(), _update(), Xi()
+### Community 64 - "downloadBlob"
+Cohesion: 0.29
+Nodes (7): computeCanonicalDigest(), downloadBlob(), downloadStandaloneFieldApp(), exportResponsesPackJSON(), exportSurveyResponsesCSV(), exportSurveySchemaJSON(), importJSONPackFile()
 
-### Community 66 - ".getMinMax"
-Cohesion: 0.33
-Nodes (3): f(), _s(), ys()
+### Community 65 - "_update"
+Cohesion: 0.29
+Nodes (5): addElements(), stop(), Ui(), _update(), Vs
 
-### Community 67 - "I"
-Cohesion: 0.40
-Nodes (4): generateLabels(), I(), Is(), ya()
+### Community 67 - "closePersonnelModals"
+Cohesion: 0.67
+Nodes (3): closePersonnelModals(), savePersonnel(), saveResetPin()
 
 ### Community 69 - "runQuestionAiSummary"
 Cohesion: 0.60
 Nodes (5): getCachedQuestionAiSummary(), _getQuestionAiCacheKey(), _loadQuestionAiSummaryCache(), runQuestionAiSummary(), _saveQuestionAiSummaryCache()
 
 ## Knowledge Gaps
-- **6 isolated node(s):** `RFC-6962`, `manifest.json (Admin PWA)`, `manifest-collector.json (Field PWA)`, `Code.gs (Google Apps Script Backend)`, `ADR 0001 Offline Chart.js` (+1 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 269 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **11 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **7 isolated node(s):** `RFC-2822`, `RFC-6962`, `manifest.json (Admin PWA)`, `manifest-collector.json (Field PWA)`, `Code.gs (Google Apps Script Backend)` (+2 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 272 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **10 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `zs` connect `zs` to `P`, `chart.umd.min.js`, `C`, `._computeLabelItems`, `.isHorizontal`, `en`, `ja`, `.getLabels`?**
-  _High betweenness centrality (0.030) - this node is a cross-community bridge._
-- **What connects `RFC-6962`, `manifest.json (Admin PWA)`, `manifest-collector.json (Field PWA)` to the rest of the system?**
-  _6 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `zs` connect `zs` to `chart.umd.min.js`, `e`, `._computeLabelItems`, `.draw`, `en`, `A`, `qa`, `ja`, `.getLabels`?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+- **What connects `RFC-2822`, `RFC-6962`, `manifest.json (Admin PWA)` to the rest of the system?**
+  _7 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `AESurveyStore` be split into smaller, more focused modules?**
   _Cohesion score 0.057166257166257166 - nodes in this community are weakly interconnected._
-- **Why does `Os` connect `Os` to `.getMinMax`, `chart.umd.min.js`, `.getDataset`, `.buildOrUpdateElements`, `pa`, `updateElements`, `.getParsed`?**
-  _High betweenness centrality (0.022) - this node is a cross-community bridge._
+- **Why does `Os` connect `Os` to `chart.umd.min.js`, `.parse`, `.buildOrUpdateElements`, `pa`, `updateElements`, `.getParsed`?**
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Should `zs` be split into smaller, more focused modules?**
-  _Cohesion score 0.12299465240641712 - nodes in this community are weakly interconnected._
-- **Why does `i` connect `i` to `P`, `chart.umd.min.js`, `P`, `m`, `A`, `ae`, `Ji`?**
-  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+  _Cohesion score 0.11764705882352941 - nodes in this community are weakly interconnected._
+- **Why does `i` connect `i` to `chart.umd.min.js`, `P`, `m`, `de`, `A`, `Ji`?**
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 - **Should `field-app.js` be split into smaller, more focused modules?**
   _Cohesion score 0.061946902654867256 - nodes in this community are weakly interconnected._

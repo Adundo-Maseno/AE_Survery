@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "js/app.js": {
-    "mtime": 1795780502.4271123,
-    "seen": 1795781066.4946115,
-    "ast_hash": "166819264ec738583cacf3eb65c59907",
+    "mtime": 1796128395.4557502,
+    "seen": 1796128535.9996245,
+    "ast_hash": "10e4a59d68562ae82d2847685392cdda",
     "semantic_hash": ""
   },
   "js/builder.js": {
@@ -36,9 +36,9 @@
     "semantic_hash": ""
   },
   "js/db.js": {
-    "mtime": 1795780550.8427966,
-    "seen": 1795781066.4946175,
-    "ast_hash": "b49605448515c4128d94828ce80126f9",
+    "mtime": 1796127915.8884661,
+    "seen": 1796128535.9996305,
+    "ast_hash": "ab4c15b1000a7309b2d7602a123be749",
     "semantic_hash": ""
   },
   "js/field-app.js": {
@@ -72,9 +72,9 @@
     "semantic_hash": ""
   },
   "sw.js": {
-    "mtime": 1795780443.7916293,
-    "seen": 1795781066.4946282,
-    "ast_hash": "4771eded9344f42d2d536bd5ca53b995",
+    "mtime": 1796127917.2263038,
+    "seen": 1796128535.9996414,
+    "ast_hash": "c35c908d2dbd189eb4c4e523abb78af4",
     "semantic_hash": ""
   },
   "tailwind.config.js": {
@@ -294,9 +294,9 @@
     "semantic_hash": ""
   },
   "tests/run-tests.js": {
-    "mtime": 1795781176.5647712,
-    "seen": 1795781200.5433655,
-    "ast_hash": "143222a10a21abc1d1928d7047dce2fb",
+    "mtime": 1796128656.3185904,
+    "seen": 1796128678.138635,
+    "ast_hash": "b89ec3523fda737c562639e402de9647",
     "semantic_hash": ""
   }
 }

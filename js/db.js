@@ -5168,7 +5168,15 @@ class AESurveyStore {
       ? resp.reviewStatus
       : 'pending_review';
 
-    return {
+    let cleanUtm = null;
+    if (resp.utm && typeof resp.utm === 'object' && !Array.isArray(resp.utm)) {
+      const sanitizedUtm = sanitizeDeepObject(resp.utm);
+      if (sanitizedUtm && Object.keys(sanitizedUtm).length > 0) {
+        cleanUtm = sanitizedUtm;
+      }
+    }
+
+    const sanitized = {
       id: safeId,
       clientResponseId: safeId,
       surveyId: this.sanitizeSafeId(resp.surveyId, 'srv'),
@@ -5194,6 +5202,8 @@ class AESurveyStore {
       syncStatus: resp.syncStatus === 'synced' ? 'synced' : 'queued',
       syncedAt: resp.syncedAt || null
     };
+    if (cleanUtm) sanitized.utm = cleanUtm;
+    return sanitized;
   }
 
   getSurveyVersionHistory(surveyId) {
@@ -5670,6 +5680,9 @@ class AESurveyStore {
       syncStatus: 'queued',
       syncedAt: null
     };
+    if (cleanPayload.utm && typeof cleanPayload.utm === 'object') {
+      record.utm = cleanPayload.utm;
+    }
 
     // Set synchronous deterministic hash immediately so fast background syncs never send an empty hash,
     // then upgrade to WebCrypto SHA-256 asynchronously when available.
@@ -5714,19 +5727,52 @@ class AESurveyStore {
    * eliminating the O(N^2) storage write storm of calling submitResponse() in a loop.
    */
   submitResponsesBatch(records = []) {
-    if (!Array.isArray(records) || records.length === 0) return [];
+    const attachMeta = (arr, skipped = 0) => {
+      Object.defineProperties(arr, {
+        ok: { value: true, enumerable: false, configurable: true },
+        count: { value: arr.length, enumerable: false, configurable: true },
+        skippedDuplicates: { value: skipped, enumerable: false, configurable: true },
+        records: { value: arr, enumerable: false, configurable: true }
+      });
+      return arr;
+    };
+    if (!Array.isArray(records) || records.length === 0) return attachMeta([], 0);
     const nowIso = new Date().toISOString();
     const inserted = [];
+    let skippedDuplicates = 0;
     const surveyCache = new Map();
+
+    // Index existing (surveyId, clientResponseId/id) pairs for O(1) duplicate detection
+    const existingKeys = new Set();
+    for (let j = 0; j < this.responses.length; j++) {
+      const existing = this.responses[j];
+      if (!existing || !existing.surveyId) continue;
+      if (existing.clientResponseId) {
+        existingKeys.add(`${existing.surveyId}::${existing.clientResponseId}`);
+      }
+      if (existing.id && existing.id !== existing.clientResponseId) {
+        existingKeys.add(`${existing.surveyId}::${existing.id}`);
+      }
+    }
 
     for (let i = 0; i < records.length; i++) {
       const responsePayload = records[i];
       if (!responsePayload || typeof responsePayload !== 'object') continue;
 
+      const hasExplicitClientId = Boolean(
+        (responsePayload.clientResponseId && String(responsePayload.clientResponseId).trim()) ||
+        (responsePayload.id && String(responsePayload.id).trim())
+      );
       const cleanPayload = this.sanitizeResponseRecord(responsePayload) || {};
       const id = cleanPayload.id || (
         'resp_' + Date.now().toString(36) + '_' + i.toString(36) + '_' + Math.random().toString(36).slice(2, 6)
       );
+      const dedupKey = `${cleanPayload.surveyId}::${id}`;
+      if (hasExplicitClientId && existingKeys.has(dedupKey)) {
+        skippedDuplicates++;
+        continue;
+      }
+
       let survey = surveyCache.get(cleanPayload.surveyId);
       if (survey === undefined) {
         survey = this.getSurveyById(cleanPayload.surveyId) || null;
@@ -5788,11 +5834,15 @@ class AESurveyStore {
         syncStatus: 'queued',
         syncedAt: null
       };
+      if (cleanPayload.utm && typeof cleanPayload.utm === 'object') {
+        record.utm = cleanPayload.utm;
+      }
 
       if (window.AEIntegrityEngine && typeof window.AEIntegrityEngine.computeSyncFallbackHash === 'function') {
         record.recordHash = window.AEIntegrityEngine.computeSyncFallbackHash(record);
       }
 
+      existingKeys.add(dedupKey);
       this.responses.unshift(record);
       this.enqueueSyncItem(
         'SUBMIT_RESPONSE',
@@ -5802,7 +5852,7 @@ class AESurveyStore {
       inserted.push(record);
     }
 
-    if (inserted.length === 0) return [];
+    if (inserted.length === 0) return attachMeta(inserted, skippedDuplicates);
 
     // Single batched save for all imported responses + syncQueue
     this.saveToLocalStorage({ stores: ['responses', 'syncQueue'], meta: { newResponsesCount: inserted.length } });
@@ -5832,7 +5882,7 @@ class AESurveyStore {
       }).catch(() => { });
     }
 
-    return inserted;
+    return attachMeta(inserted, skippedDuplicates);
   }
 
   deleteResponse(responseId) {

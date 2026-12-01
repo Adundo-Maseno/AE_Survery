@@ -1741,9 +1741,10 @@ window.AEApp = {
 
     const syncedCount = responses.filter((r) => r.syncStatus === 'synced').length;
     const queuedCount = responses.length - syncedCount;
+    const timedResponses = responses.filter((r) => Number(r.durationSec || 0) > 0);
     const avgDuration =
-      responses.length > 0
-        ? Math.round(responses.reduce((acc, r) => acc + Number(r.durationSec || 0), 0) / responses.length)
+      timedResponses.length > 0
+        ? Math.round(timedResponses.reduce((acc, r) => acc + Number(r.durationSec || 0), 0) / timedResponses.length)
         : 0;
 
     const activeMetric = this.getOverviewSurveyMetric(this.overviewSurveyFilter, allResponses);
@@ -1853,6 +1854,11 @@ window.AEApp = {
                     class="h-8 px-3 rounded-[6px] bg-[#F3FBF6] hover:bg-[#DCFAE5] text-[#04250E] font-semibold text-xs inline-flex items-center gap-1.5 border border-[#247B50]/40 ae-press">
                     <i class="fa-solid fa-sparkles text-[11px] text-[#247B50]"></i>
                     <span>AI / Upload Doc</span>
+                  </button>
+                  <button onclick="AEApp.openImportCsvModal(null, 'new_dataset')"
+                    class="h-8 px-3 rounded-[6px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#CFD5D0] ae-press">
+                    <i class="fa-solid fa-file-import text-[11px] text-[#247B50]"></i>
+                    <span>Import Dataset</span>
                   </button>
                   <button onclick="AEApp.openPasteOutlineModal()"
                     class="h-8 px-3 rounded-[6px] bg-white hover:bg-[#F4F6F4] text-[#111613] font-medium text-xs inline-flex items-center gap-1.5 border border-[#CFD5D0] ae-press">
@@ -3413,11 +3419,32 @@ window.AEApp = {
     }
 
     if (this.showImportCsvModal) {
+      const mode = this.importMode === 'new_dataset' ? 'new_dataset' : 'existing_survey';
+      const allSurveys = window.aeStore && Array.isArray(window.aeStore.surveys)
+        ? window.aeStore.surveys.filter((s) => s.status !== 'Archived')
+        : [];
       const survey = window.aeStore ? window.aeStore.getSurveyById(this.importCsvSurveyId || this.activeSurveyId) : null;
       const questions = survey && window.aeStore ? window.aeStore.getQuestionsForSurvey(survey) : [];
       const headers = Array.isArray(this.importCsvHeaders) ? this.importCsvHeaders : [];
       const rows = Array.isArray(this.importCsvRows) ? this.importCsvRows : [];
       const mapping = this.importCsvMapping || {};
+      const inferredCols = Array.isArray(this.importInferredColumns) ? this.importInferredColumns : [];
+      const truncatedCount = Number(this.importCsvTruncatedCount || 0);
+      const totalRowCount = Number(this.importCsvTotalRowCount || rows.length);
+      const typeOptions = [
+        { value: 'short_text', label: 'Short Text' },
+        { value: 'long_text', label: 'Long Text' },
+        { value: 'number_yield', label: 'Number / Yield' },
+        { value: 'multiple_choice', label: 'Multiple Choice' },
+        { value: 'dropdown', label: 'Dropdown' },
+        { value: 'checkboxes', label: 'Checkboxes (Multi)' },
+        { value: 'star_rating', label: 'Star Rating (1-5)' },
+        { value: 'nps', label: 'NPS (0-10)' },
+        { value: 'date_time', label: 'Date / Time' },
+        { value: '__enumerator__', label: 'Metadata: Enumerator' },
+        { value: '__submittedAt__', label: 'Metadata: Date / Timestamp' },
+        { value: '__skip__', label: 'Skip column' }
+      ];
       modalRoot.innerHTML = `
         <div data-ui="modal-overlay"
           onclick="if(event.target===this) AEApp.closeImportCsvModal()"
@@ -3425,46 +3452,115 @@ window.AEApp = {
           <div data-ui="modal-dialog" role="dialog" aria-modal="true" class="ae-glass-modal rounded-[12px] max-w-2xl w-full p-5 sm:p-6 space-y-4 ae-dialog-animate my-6">
             <div class="flex items-start justify-between border-b border-[#EFEFEF] pb-3 gap-3">
               <div>
-                <h2 class="text-base font-semibold text-[#111613]">Import Historical / External CSV Responses</h2>
-                <p class="text-xs text-[#525B56] mt-0.5">Upload a CSV (from Kobo, Google Forms, or paper entry) into <strong>${this.escapeHtml(survey?.title || 'Survey')}</strong>.</p>
+                <h2 class="text-base font-semibold text-[#111613]">${mode === 'new_dataset' ? 'Import External Dataset (CSV / TSV / JSON)' : 'Import External Data into Survey'}</h2>
+                <p class="text-xs text-[#525B56] mt-0.5">${
+                  mode === 'new_dataset'
+                    ? 'Upload a CSV, TSV, or JSON array to auto-build a new survey schema and jump straight into Analytics.'
+                    : `Upload a CSV, TSV, or JSON array (from Kobo, Google Forms, Excel, or API export) into <strong>${this.escapeHtml(survey?.title || 'Survey')}</strong>.`
+                }</p>
               </div>
               <button type="button" onclick="AEApp.closeImportCsvModal()" aria-label="Close" class="w-8 h-8 rounded-full hover:bg-[#F4F6F4] text-[#525B56] flex items-center justify-center">
                 <i class="fa-solid fa-xmark"></i>
               </button>
             </div>
+            <div class="flex items-center gap-1.5 p-1 bg-[#F4F6F4] rounded-[7px] w-fit">
+              <button type="button" onclick="AEApp.setImportMode('new_dataset')"
+                class="h-7 px-3 rounded-[5px] text-xs font-medium transition-colors ${
+                  mode === 'new_dataset' ? 'bg-white text-[#111613] shadow-sm font-semibold' : 'text-[#525B56] hover:text-[#111613]'
+                }">New Standalone Dataset</button>
+              ${allSurveys.length > 0 ? `
+                <button type="button" onclick="AEApp.setImportMode('existing_survey')"
+                  class="h-7 px-3 rounded-[5px] text-xs font-medium transition-colors ${
+                    mode === 'existing_survey' ? 'bg-white text-[#111613] shadow-sm font-semibold' : 'text-[#525B56] hover:text-[#111613]'
+                  }">Existing Survey</button>
+              ` : ''}
+            </div>
             <div class="space-y-3 text-xs">
-              <input type="file" accept=".csv,text/csv" onchange="AEApp.handleImportCsvFile(this)"
+              ${mode === 'existing_survey' && allSurveys.length > 1 ? `
+                <div class="flex items-center gap-2">
+                  <label class="text-[11px] font-semibold text-[#111613] shrink-0">Target survey:</label>
+                  <select onchange="AEApp.setImportTargetSurvey(this.value)"
+                    class="flex-1 h-8 px-2.5 bg-white border border-[#CFD5D0] rounded-[6px] text-xs text-[#111613]">
+                    ${allSurveys.map((s) => `<option value="${this.escapeAttr(s.id)}" ${(survey && survey.id === s.id) ? 'selected' : ''}>${this.escapeHtml(s.title)}</option>`).join('')}
+                  </select>
+                </div>
+              ` : ''}
+              <input type="file" accept=".csv,.tsv,.txt,.json,text/csv,text/tab-separated-values,application/json" onchange="AEApp.handleImportCsvFile(this)"
                 class="block w-full text-xs text-[#525B56] file:mr-3 file:py-1.5 file:px-3 file:rounded-[5px] file:border file:border-[#CFD5D0] file:text-xs file:font-semibold file:bg-white file:text-[#111613] cursor-pointer" />
               ${
-                headers.length > 0
-                  ? `<div class="space-y-2">
-                      <div class="text-[11px] font-semibold text-[#247B50]">Loaded ${rows.length} rows &middot; Map CSV columns to survey questions:</div>
-                      <div class="max-h-56 overflow-y-auto border border-[#E4E7E4] rounded-[6px] divide-y divide-[#EFEFEF]">
-                        ${headers.map((h, idx) => `
-                          <div class="px-3 py-2 flex items-center justify-between gap-3 bg-white">
-                            <div class="min-w-0 flex-1">
-                              <div class="font-medium text-[#111613] truncate">${this.escapeHtml(h)}</div>
-                              <div class="text-[10.5px] text-[#646E68] truncate">Sample: ${this.escapeHtml(String((rows[0] && rows[0][idx]) || '—').slice(0, 50))}</div>
-                            </div>
-                            <select onchange="AEApp.setImportCsvMapping(${idx}, this.value)"
-                              class="h-7 px-2 bg-[#FAFBF9] border border-[#CFD5D0] rounded-[5px] text-[11px] text-[#111613] max-w-[230px] truncate">
-                              <option value="">Skip column</option>
-                              <option value="__enumerator__" ${mapping[idx] === '__enumerator__' ? 'selected' : ''}>Metadata: Enumerator</option>
-                              <option value="__submittedAt__" ${mapping[idx] === '__submittedAt__' ? 'selected' : ''}>Metadata: Date / Timestamp</option>
-                              ${questions.map((q, qIdx) => `<option value="${this.escapeAttr(q.id)}" ${mapping[idx] === q.id ? 'selected' : ''}>Q${qIdx + 1}: ${this.escapeHtml((q.title || q.id).slice(0, 36))}</option>`).join('')}
-                            </select>
-                          </div>
-                        `).join('')}
-                      </div>
+                truncatedCount > 0
+                  ? `<div class="p-2.5 rounded-[6px] bg-[#FFFBEB] border border-[#F59E0B]/40 text-[#92400E] text-[11px] flex items-start gap-2">
+                      <i class="fa-solid fa-triangle-exclamation mt-0.5 text-[#D97706]"></i>
+                      <span>Row cap applied: loaded the first <strong>${rows.length.toLocaleString()}</strong> of <strong>${totalRowCount.toLocaleString()}</strong> rows (<strong>${truncatedCount.toLocaleString()}</strong> rows truncated; max 2,500 per import).</span>
                     </div>`
-                  : `<div class="p-4 rounded-[6px] bg-[#FAFBF9] border border-dashed border-[#CFD5D0] text-[#646E68]">Choose a UTF-8 CSV file with column headers in Row 1. Matching question titles are auto-mapped automatically.</div>`
+                  : ''
+              }
+              ${
+                headers.length > 0
+                  ? (
+                    mode === 'new_dataset'
+                      ? `<div class="space-y-2.5">
+                          <div>
+                            <label class="block text-[11px] font-semibold text-[#111613] mb-1">New Survey Title</label>
+                            <input type="text" value="${this.escapeAttr(this.importNewSurveyTitle || 'Imported Dataset')}"
+                              oninput="AEApp.setImportNewSurveyTitle(this.value)"
+                              placeholder="Enter survey / dataset title"
+                              class="w-full h-8 px-2.5 bg-white border border-[#CFD5D0] rounded-[6px] text-xs text-[#111613] focus:outline-none focus:border-[#247B50]" />
+                          </div>
+                          <div class="text-[11px] font-semibold text-[#247B50]">Loaded ${rows.length.toLocaleString()} rows &middot; Review or override inferred question types (${headers.length} columns):</div>
+                          <div class="max-h-56 overflow-y-auto border border-[#E4E7E4] rounded-[6px] divide-y divide-[#EFEFEF]">
+                            ${inferredCols.map((col, idx) => `
+                              <div class="px-3 py-2 flex items-center justify-between gap-3 bg-white">
+                                <div class="min-w-0 flex-1">
+                                  <div class="font-medium text-[#111613] truncate flex items-center gap-1.5">
+                                    <span class="truncate">${this.escapeHtml(col.header)}</span>
+                                    ${Array.isArray(col.options) && col.options.length > 0 && ['multiple_choice', 'dropdown', 'checkboxes'].includes(col.type)
+                                      ? `<span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[#F3FBF6] text-[#247B50] border border-[#247B50]/20">${col.options.length} opts</span>`
+                                      : ''}
+                                  </div>
+                                  <div class="text-[10.5px] text-[#646E68] truncate">Sample: ${this.escapeHtml(String(col.sample || '—').slice(0, 50))}</div>
+                                </div>
+                                <select onchange="AEApp.setImportInferredColumnType(${idx}, this.value)"
+                                  class="h-7 px-2 bg-[#FAFBF9] border border-[#CFD5D0] rounded-[5px] text-[11px] text-[#111613] max-w-[190px] truncate">
+                                  ${typeOptions.map((opt) => `<option value="${opt.value}" ${col.type === opt.value ? 'selected' : ''}>${opt.label}</option>`).join('')}
+                                </select>
+                              </div>
+                            `).join('')}
+                          </div>
+                        </div>`
+                      : `<div class="space-y-2">
+                          <div class="text-[11px] font-semibold text-[#247B50]">Loaded ${rows.length.toLocaleString()} rows &middot; Map dataset columns to survey questions:</div>
+                          <div class="max-h-56 overflow-y-auto border border-[#E4E7E4] rounded-[6px] divide-y divide-[#EFEFEF]">
+                            ${headers.map((h, idx) => `
+                              <div class="px-3 py-2 flex items-center justify-between gap-3 bg-white">
+                                <div class="min-w-0 flex-1">
+                                  <div class="font-medium text-[#111613] truncate">${this.escapeHtml(h)}</div>
+                                  <div class="text-[10.5px] text-[#646E68] truncate">Sample: ${this.escapeHtml(String((rows[0] && rows[0][idx]) || '—').slice(0, 50))}</div>
+                                </div>
+                                <select onchange="AEApp.setImportCsvMapping(${idx}, this.value)"
+                                  class="h-7 px-2 bg-[#FAFBF9] border border-[#CFD5D0] rounded-[5px] text-[11px] text-[#111613] max-w-[230px] truncate">
+                                  <option value="">Skip column</option>
+                                  <option value="__enumerator__" ${mapping[idx] === '__enumerator__' ? 'selected' : ''}>Metadata: Enumerator</option>
+                                  <option value="__submittedAt__" ${mapping[idx] === '__submittedAt__' ? 'selected' : ''}>Metadata: Date / Timestamp</option>
+                                  ${questions.map((q, qIdx) => `<option value="${this.escapeAttr(q.id)}" ${mapping[idx] === q.id ? 'selected' : ''}>Q${qIdx + 1}: ${this.escapeHtml((q.title || q.id).slice(0, 36))}</option>`).join('')}
+                                </select>
+                              </div>
+                            `).join('')}
+                          </div>
+                        </div>`
+                  )
+                  : `<div class="p-4 rounded-[6px] bg-[#FAFBF9] border border-dashed border-[#CFD5D0] text-[#646E68]">Choose a UTF-8 <strong>CSV</strong> (comma or semicolon), <strong>TSV</strong>, or <strong>JSON</strong> array file (up to 2,500 rows). ${mode === 'new_dataset' ? 'Column types and options will be inferred automatically.' : 'Matching question titles are auto-mapped automatically.'}</div>`
               }
             </div>
             <div class="pt-2 border-t border-[#EFEFEF] flex items-center justify-end gap-2">
               <button type="button" onclick="AEApp.closeImportCsvModal()" class="h-8 px-3 rounded-[6px] border border-[#CFD5D0] bg-white text-xs text-[#525B56]">Cancel</button>
               <button type="button" ${rows.length === 0 ? 'disabled' : ''} onclick="AEApp.commitImportedCsvResponses()"
                 class="h-8 px-4 rounded-[6px] bg-[#247B50] hover:bg-[#1F6A45] text-white text-xs font-semibold disabled:opacity-50 ae-press">
-                Import ${rows.length} ${rows.length === 1 ? 'Response' : 'Responses'}
+                ${
+                  mode === 'new_dataset'
+                    ? `Create Survey &amp; Import ${rows.length.toLocaleString()} ${rows.length === 1 ? 'Row' : 'Rows'}`
+                    : `Import ${rows.length.toLocaleString()} ${rows.length === 1 ? 'Response' : 'Responses'}`
+                }
               </button>
             </div>
           </div>
@@ -5730,14 +5826,20 @@ window.AEApp = {
   },
 
   // --------------------------------------------------------------------------
-  // FEATURE: CSV RESPONSE IMPORTER & LIVE FIELD PULSE / CHANNEL ATTRIBUTION
+  // FEATURE: EXTERNAL DATASET IMPORTER (CSV / TSV / JSON) & CHANNEL ATTRIBUTION
   // --------------------------------------------------------------------------
-  openImportCsvModal(surveyId) {
+  openImportCsvModal(surveyId, mode) {
     this.showImportCsvModal = true;
+    this.importMode = mode === 'new_dataset' ? 'new_dataset' : 'existing_survey';
     this.importCsvSurveyId = surveyId || this.activeSurveyId;
+    this.importCsvFileName = '';
     this.importCsvHeaders = [];
     this.importCsvRows = [];
     this.importCsvMapping = {};
+    this.importCsvTruncatedCount = 0;
+    this.importCsvTotalRowCount = 0;
+    this.importNewSurveyTitle = '';
+    this.importInferredColumns = [];
     this.render();
   },
 
@@ -5746,12 +5848,115 @@ window.AEApp = {
     this.render();
   },
 
+  setImportMode(mode) {
+    this.importMode = mode === 'new_dataset' ? 'new_dataset' : 'existing_survey';
+    if (Array.isArray(this.importCsvHeaders) && this.importCsvHeaders.length > 0) {
+      if (this.importMode === 'new_dataset') {
+        if (!Array.isArray(this.importInferredColumns) || this.importInferredColumns.length === 0) {
+          const schema = this.inferSurveySchemaFromDataset(
+            this.importNewSurveyTitle || this._deriveDatasetTitleFromFileName(this.importCsvFileName),
+            this.importCsvHeaders,
+            this.importCsvRows || []
+          );
+          this.importNewSurveyTitle = schema.title;
+          this.importInferredColumns = schema._inferredColumns || [];
+        }
+      } else {
+        this.importCsvMapping = this.autoMapImportColumns(this.importCsvHeaders, this.importCsvSurveyId || this.activeSurveyId);
+      }
+    }
+    this.render();
+  },
+
+  setImportTargetSurvey(surveyId) {
+    this.importCsvSurveyId = surveyId || this.activeSurveyId;
+    if (Array.isArray(this.importCsvHeaders) && this.importCsvHeaders.length > 0) {
+      this.importCsvMapping = this.autoMapImportColumns(this.importCsvHeaders, this.importCsvSurveyId);
+    }
+    this.render();
+  },
+
+  setImportNewSurveyTitle(title) {
+    this.importNewSurveyTitle = String(title || '');
+  },
+
+  setImportInferredColumnType(colIdx, newType) {
+    if (!Array.isArray(this.importInferredColumns) || !this.importInferredColumns[colIdx]) return;
+    const col = this.importInferredColumns[colIdx];
+    col.type = newType || 'short_text';
+    if (['multiple_choice', 'dropdown', 'checkboxes'].includes(col.type)) {
+      const vals = (this.importCsvRows || [])
+        .map((r) => (r && r[colIdx] !== undefined ? String(r[colIdx]).trim() : ''))
+        .filter(Boolean);
+      const optSet = new Set();
+      vals.forEach((v) => {
+        if (col.type === 'checkboxes') {
+          const parts = this.coerceImportedValue(v, 'checkboxes');
+          if (Array.isArray(parts)) parts.forEach((p) => optSet.add(p));
+        } else {
+          optSet.add(v);
+        }
+      });
+      col.options = Array.from(optSet).slice(0, 40);
+    } else {
+      col.options = undefined;
+    }
+    this.render();
+  },
+
+  _deriveDatasetTitleFromFileName(fileName) {
+    const clean = String(fileName || '')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return clean || 'Imported External Dataset';
+  },
+
+  computeFnv1aHash(str) {
+    let hash = 0x811c9dc5;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      hash ^= s.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  },
+
+  _detectCsvDelimiter(text) {
+    let inQuotes = false;
+    const counts = { ',': 0, ';': 0, '\t': 0 };
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"' && text[i + 1] === '"') {
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === '\n' || ch === '\r') {
+          break;
+        } else if (ch === ',' || ch === ';' || ch === '\t') {
+          counts[ch]++;
+        }
+      }
+    }
+    if (counts['\t'] > 0 && counts['\t'] >= counts[','] && counts['\t'] >= counts[';']) return '\t';
+    if (counts[';'] > 0 && counts[';'] > counts[',']) return ';';
+    return ',';
+  },
+
   parseCsvText(rawText) {
     const rows = [];
     let row = [];
     let field = '';
     let inQuotes = false;
     const text = String(rawText || '').replace(/^\uFEFF/, '');
+    if (!text.trim()) return [];
+    const delimiter = this._detectCsvDelimiter(text);
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
       if (inQuotes) {
@@ -5766,7 +5971,7 @@ window.AEApp = {
       } else {
         if (ch === '"') {
           inQuotes = true;
-        } else if (ch === ',') {
+        } else if (ch === delimiter) {
           row.push(field.trim());
           field = '';
         } else if (ch === '\n' || ch === '\r') {
@@ -5787,45 +5992,391 @@ window.AEApp = {
     return rows;
   },
 
-  loadCsvForImport(rawText, surveyId) {
-    const parsed = this.parseCsvText(rawText);
-    if (parsed.length < 2) return 0;
-    const headers = parsed[0];
-    const dataRows = parsed.slice(1, 1001);
+  parseExternalDatasetText(rawText, fileName) {
+    const text = String(rawText || '').replace(/^\uFEFF/, '');
+    const trimmed = text.trim();
+    if (!trimmed) return { headers: [], rows: [], format: 'csv' };
+
+    const isJsonHint = String(fileName || '').toLowerCase().endsWith('.json') || trimmed.startsWith('[') || trimmed.startsWith('{');
+    if (isJsonHint) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        let arr = null;
+        if (Array.isArray(parsed)) {
+          arr = parsed;
+        } else if (parsed && typeof parsed === 'object') {
+          arr = Array.isArray(parsed.data)
+            ? parsed.data
+            : Array.isArray(parsed.rows)
+            ? parsed.rows
+            : Array.isArray(parsed.records)
+            ? parsed.records
+            : Array.isArray(parsed.responses)
+            ? parsed.responses
+            : null;
+        }
+        if (Array.isArray(arr) && arr.length > 0) {
+          if (Array.isArray(arr[0])) {
+            const headers = arr[0].map((h, i) => String(h ?? `Column ${i + 1}`).trim() || `Column ${i + 1}`);
+            const rows = arr.slice(1).map((r) => headers.map((_, idx) => (r && r[idx] !== undefined && r[idx] !== null ? String(r[idx]).trim() : '')));
+            return { headers, rows, format: 'json' };
+          }
+          const headerSet = [];
+          const seenKeys = new Set();
+          arr.forEach((obj) => {
+            if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+              Object.keys(obj).forEach((k) => {
+                if (!seenKeys.has(k)) {
+                  seenKeys.add(k);
+                  headerSet.push(k);
+                }
+              });
+            }
+          });
+          if (headerSet.length > 0) {
+            const rows = arr
+              .filter((obj) => obj && typeof obj === 'object' && !Array.isArray(obj))
+              .map((obj) =>
+                headerSet.map((k) => {
+                  const val = obj[k];
+                  if (val === undefined || val === null) return '';
+                  if (Array.isArray(val)) return val.map((v) => String(v ?? '').trim()).filter(Boolean).join('; ');
+                  if (typeof val === 'object') return JSON.stringify(val);
+                  return String(val).trim();
+                })
+              );
+            return { headers: headerSet, rows, format: 'json' };
+          }
+        }
+      } catch (_err) {
+        if (String(fileName || '').toLowerCase().endsWith('.json')) {
+          return { headers: [], rows: [], format: 'json' };
+        }
+      }
+    }
+
+    const parsed = this.parseCsvText(text);
+    if (parsed.length < 2) return { headers: parsed[0] || [], rows: [], format: 'csv' };
+    return { headers: parsed[0], rows: parsed.slice(1), format: 'csv' };
+  },
+
+  _parseNumericCandidate(rawVal) {
+    if (typeof rawVal === 'number') return Number.isFinite(rawVal) ? rawVal : NaN;
+    const str = String(rawVal ?? '').trim();
+    if (!str) return NaN;
+    const cleaned = str
+      .replace(/^(?:KES|KSH|USD|UGX|TZS|EUR|GBP|ZAR|NGN|GHS|RWF|ETB)\s*/i, '')
+      .replace(/[$€£₦₹%,\s]/g, '')
+      .trim();
+    if (!cleaned || !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(cleaned)) return NaN;
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : NaN;
+  },
+
+  _parseDateCandidate(rawVal) {
+    const str = String(rawVal ?? '').trim();
+    if (!str) return null;
+    // DD/MM/YYYY or DD-MM-YYYY (with optional HH:mm[:ss])
+    const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (dmy) {
+      let part1 = Number(dmy[1]);
+      let part2 = Number(dmy[2]);
+      const year = Number(dmy[3]);
+      const hh = dmy[4] !== undefined ? Number(dmy[4]) : 0;
+      const mm = dmy[5] !== undefined ? Number(dmy[5]) : 0;
+      const ss = dmy[6] !== undefined ? Number(dmy[6]) : 0;
+      let day = part1;
+      let month = part2;
+      if (part2 > 12 && part1 <= 12) {
+        month = part1;
+        day = part2;
+      }
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1900 && year <= 2100) {
+        const d = new Date(Date.UTC(year, month - 1, day, hh, mm, ss));
+        if (!isNaN(d.getTime()) && d.getUTCMonth() === month - 1 && d.getUTCDate() === day) {
+          return { date: d, hasTime: dmy[4] !== undefined };
+        }
+      }
+      return null;
+    }
+    // ISO YYYY-MM-DD or YYYY/MM/DD (with optional time / timezone)
+    const iso = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/);
+    if (iso) {
+      const normalized = iso[4] !== undefined
+        ? str.replace(/\//g, '-')
+        : `${iso[1]}-${String(iso[2]).padStart(2, '0')}-${String(iso[3]).padStart(2, '0')}T00:00:00.000Z`;
+      const d = new Date(normalized);
+      if (!isNaN(d.getTime())) {
+        return { date: d, hasTime: iso[4] !== undefined };
+      }
+      return null;
+    }
+    // General JS Date parse for RFC-2822 / ISO strings (avoid bare numbers like "2024")
+    if (/[a-zA-Z]/.test(str) && /\d/.test(str)) {
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) return { date: d, hasTime: str.includes(':') };
+    }
+    return null;
+  },
+
+  coerceImportedValue(rawVal, qType) {
+    if (rawVal === undefined || rawVal === null) return '';
+    if (qType === 'checkboxes') {
+      if (Array.isArray(rawVal)) {
+        return rawVal.map((v) => String(v ?? '').trim()).filter(Boolean);
+      }
+      const str = String(rawVal).trim();
+      if (!str) return [];
+      const sep = str.includes(';') ? ';' : str.includes('|') ? '|' : str.includes(',') ? ',' : null;
+      return sep ? str.split(sep).map((s) => s.trim()).filter(Boolean) : [str];
+    }
+
+    const str = String(rawVal).trim();
+    if (!str) return '';
+
+    if (['number_yield', 'nps', 'star_rating', 'number', 'slider', 'rating'].includes(qType)) {
+      const num = this._parseNumericCandidate(str);
+      return Number.isFinite(num) ? num : str;
+    }
+
+    if (qType === '__submittedAt__') {
+      const parsed = this._parseDateCandidate(str);
+      return parsed ? parsed.date.toISOString() : null;
+    }
+
+    if (qType === 'date_time') {
+      const parsed = this._parseDateCandidate(str);
+      if (!parsed) return str;
+      return parsed.hasTime ? parsed.date.toISOString() : parsed.date.toISOString().slice(0, 10);
+    }
+
+    return str;
+  },
+
+  inferSurveySchemaFromDataset(title, headers, rows) {
+    const cleanHeaders = Array.isArray(headers) ? headers : [];
+    const sampleRows = Array.isArray(rows) ? rows : [];
+    const nowIso = new Date().toISOString();
+    const surveyId = 'srv_imp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const cleanTitle = String(title || 'Imported External Dataset').trim() || 'Imported External Dataset';
+    const inferredColumns = [];
+    const questions = [];
+
+    cleanHeaders.forEach((rawHeader, colIdx) => {
+      const header = String(rawHeader || `Column ${colIdx + 1}`).trim() || `Column ${colIdx + 1}`;
+      const hl = header.toLowerCase();
+      const nonEmpty = [];
+      for (let r = 0; r < sampleRows.length && nonEmpty.length < 200; r++) {
+        const cell = sampleRows[r] ? sampleRows[r][colIdx] : '';
+        const s = cell === undefined || cell === null ? '' : String(cell).trim();
+        if (s !== '') nonEmpty.push(s);
+      }
+      const sample = nonEmpty[0] || '';
+      const qId = 'q_imp_' + (colIdx + 1) + '_' + hl.replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24);
+
+      let inferredType = 'short_text';
+      let options;
+
+      if (/^(enumerator|interviewer|collector|field[\s_-]?officer)([\s_-]?name|[\s_-]?id)?$/i.test(hl)) {
+        inferredType = '__enumerator__';
+      } else if (/^(submitted[\s_-]?at|timestamp|created[\s_-]?at|submission[\s_-]?(date|time)|recorded[\s_-]?at)$/i.test(hl)) {
+        inferredType = '__submittedAt__';
+      } else if (nonEmpty.length > 0) {
+        const dateHits = nonEmpty.filter((v) => this._parseDateCandidate(v) !== null).length;
+        const numParsed = nonEmpty.map((v) => this._parseNumericCandidate(v));
+        const numHits = numParsed.filter((n) => Number.isFinite(n)).length;
+
+        if (dateHits / nonEmpty.length >= 0.8 || (/date/i.test(hl) && dateHits / nonEmpty.length >= 0.6)) {
+          inferredType = 'date_time';
+        } else if (numHits / nonEmpty.length >= 0.85) {
+          const validNums = numParsed.filter((n) => Number.isFinite(n));
+          const allInts = validNums.every((n) => Number.isInteger(n));
+          const minVal = Math.min(...validNums);
+          const maxVal = Math.max(...validNums);
+          if (allInts && minVal >= 0 && maxVal <= 10 && /nps|recommend|promoter|likelihood/i.test(hl)) {
+            inferredType = 'nps';
+          } else if (allInts && minVal >= 1 && maxVal <= 5 && /rating|star|score|satisf|quality/i.test(hl)) {
+            inferredType = 'star_rating';
+          } else {
+            inferredType = 'number_yield';
+          }
+        } else {
+          // Check for multi-select checkboxes (semicolon or pipe separated, or comma-separated multi-select)
+          const semiPipeHits = nonEmpty.filter((v) => v.includes(';') || v.includes('|')).length;
+          if (semiPipeHits > 0 && semiPipeHits / nonEmpty.length >= 0.15) {
+            const tokenSet = new Set();
+            nonEmpty.forEach((v) => {
+              const parts = this.coerceImportedValue(v, 'checkboxes');
+              if (Array.isArray(parts)) parts.forEach((p) => tokenSet.add(p));
+            });
+            const tokens = Array.from(tokenSet);
+            const avgTokenLen = tokens.length > 0 ? tokens.reduce((a, t) => a + t.length, 0) / tokens.length : 0;
+            if (tokens.length >= 2 && tokens.length <= 30 && avgTokenLen <= 50) {
+              inferredType = 'checkboxes';
+              options = tokens;
+            }
+          }
+
+          if (inferredType === 'short_text') {
+            const uniqueVals = Array.from(new Set(nonEmpty));
+            const maxLen = Math.max(...nonEmpty.map((v) => v.length));
+            const avgLen = nonEmpty.reduce((a, v) => a + v.length, 0) / nonEmpty.length;
+            const hasNewline = nonEmpty.some((v) => v.includes('\n'));
+            const isLowCardinality =
+              uniqueVals.length >= 2 &&
+              uniqueVals.length <= 15 &&
+              maxLen <= 60 &&
+              (uniqueVals.length <= nonEmpty.length * 0.75 || (nonEmpty.length <= 10 && uniqueVals.length <= 6));
+
+            if (isLowCardinality) {
+              inferredType = uniqueVals.length <= 6 ? 'multiple_choice' : 'dropdown';
+              options = uniqueVals;
+            } else if (avgLen > 60 || maxLen > 100 || hasNewline) {
+              inferredType = 'long_text';
+            } else {
+              inferredType = 'short_text';
+            }
+          }
+        }
+      }
+
+      inferredColumns.push({
+        colIdx,
+        header,
+        qId,
+        type: inferredType,
+        options,
+        sample
+      });
+
+      if (!inferredType.startsWith('__')) {
+        const qObj = {
+          id: qId,
+          type: inferredType,
+          title: header,
+          helpText: '',
+          required: false,
+          logic: { enabled: false, condition: 'equals', value: '', target: '' }
+        };
+        if (Array.isArray(options) && options.length > 0) qObj.options = options;
+        questions.push(qObj);
+      }
+    });
+
+    return {
+      id: surveyId,
+      title: cleanTitle,
+      description: `Imported external dataset (${sampleRows.length} rows, ${questions.length} fields).`,
+      category: 'External Dataset',
+      status: 'Active',
+      collectionMode: 'hybrid',
+      version: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      theme: {
+        accentColor: '#247B50',
+        headerStyle: 'canopy',
+        showProgressBar: true,
+        showQuestionNumbers: true
+      },
+      pages: [
+        {
+          id: 'page_1',
+          title: 'Imported Dataset Fields',
+          description: '',
+          questions
+        }
+      ],
+      _inferredColumns: inferredColumns
+    };
+  },
+
+  autoMapImportColumns(headers, surveyId) {
     const survey = window.aeStore ? window.aeStore.getSurveyById(surveyId || this.importCsvSurveyId || this.activeSurveyId) : null;
     const questions = survey && window.aeStore ? window.aeStore.getQuestionsForSurvey(survey) : [];
     const mapping = {};
+    const usedTargets = new Set();
 
+    // Pass 1: exact metadata and exact question ID / title matches
     headers.forEach((h, idx) => {
       const hl = String(h || '').toLowerCase().trim();
-      if (/enumerator|interviewer|collector/i.test(hl)) {
+      if (!hl) return;
+      if (!usedTargets.has('__enumerator__') && /^(enumerator|interviewer|collector|field[\s_-]?officer)([\s_-]?name|[\s_-]?id)?$/i.test(hl)) {
         mapping[idx] = '__enumerator__';
+        usedTargets.add('__enumerator__');
         return;
       }
-      if (/submitted|timestamp|date/i.test(hl)) {
+      if (!usedTargets.has('__submittedAt__') && /^(submitted[\s_-]?at|submitted|timestamp|created[\s_-]?at|submission[\s_-]?(date|time)|recorded[\s_-]?at)$/i.test(hl)) {
         mapping[idx] = '__submittedAt__';
+        usedTargets.add('__submittedAt__');
         return;
       }
-      const match = questions.find((q) => {
+      const exactMatch = questions.find((q) => {
+        if (usedTargets.has(q.id)) return false;
+        const qid = String(q.id || '').toLowerCase().trim();
         const ql = String(q.title || '').toLowerCase().trim();
-        return hl === String(q.id || '').toLowerCase() || (ql && (hl === ql || hl.includes(ql.slice(0, 18)) || ql.includes(hl.slice(0, 18))));
+        return hl === qid || (ql && hl === ql);
       });
-      if (match) mapping[idx] = match.id;
+      if (exactMatch) {
+        mapping[idx] = exactMatch.id;
+        usedTargets.add(exactMatch.id);
+      }
     });
+
+    // Pass 2: prefix / substring matches for remaining unmapped columns without collisions
+    headers.forEach((h, idx) => {
+      if (mapping[idx]) return;
+      const hl = String(h || '').toLowerCase().trim();
+      if (hl.length < 4) return;
+      const fuzzyMatch = questions.find((q) => {
+        if (usedTargets.has(q.id)) return false;
+        const ql = String(q.title || '').toLowerCase().trim();
+        if (ql.length < 4) return false;
+        const qPrefix = ql.slice(0, 18);
+        const hPrefix = hl.slice(0, 18);
+        return hl.includes(qPrefix) || ql.includes(hPrefix);
+      });
+      if (fuzzyMatch) {
+        mapping[idx] = fuzzyMatch.id;
+        usedTargets.add(fuzzyMatch.id);
+      }
+    });
+
+    return mapping;
+  },
+
+  loadCsvForImport(rawText, surveyId, fileName) {
+    const MAX_IMPORT_ROWS = 2500;
+    const parsed = this.parseExternalDatasetText(rawText, fileName || this.importCsvFileName);
+    if (!parsed || !Array.isArray(parsed.headers) || parsed.headers.length === 0 || !Array.isArray(parsed.rows) || parsed.rows.length === 0) {
+      return 0;
+    }
+    const headers = parsed.headers;
+    const allRows = parsed.rows;
+    const dataRows = allRows.slice(0, MAX_IMPORT_ROWS);
 
     this.importCsvHeaders = headers;
     this.importCsvRows = dataRows;
-    this.importCsvMapping = mapping;
+    this.importCsvTotalRowCount = allRows.length;
+    this.importCsvTruncatedCount = Math.max(0, allRows.length - MAX_IMPORT_ROWS);
+    this.importCsvMapping = this.autoMapImportColumns(headers, surveyId || this.importCsvSurveyId || this.activeSurveyId);
+
+    const derivedTitle = this._deriveDatasetTitleFromFileName(fileName || this.importCsvFileName);
+    const inferred = this.inferSurveySchemaFromDataset(derivedTitle, headers, dataRows);
+    this.importNewSurveyTitle = inferred.title;
+    this.importInferredColumns = inferred._inferredColumns || [];
+
     return dataRows.length;
   },
 
   handleImportCsvFile(inputEl) {
     const file = inputEl && inputEl.files && inputEl.files[0];
     if (!file) return;
+    this.importCsvFileName = file.name || '';
     const reader = new FileReader();
     reader.onload = () => {
-      const count = this.loadCsvForImport(String(reader.result || ''), this.importCsvSurveyId);
-      if (count === 0) this.showToast('CSV must contain a header row and at least one data row.', 'warning');
+      const count = this.loadCsvForImport(String(reader.result || ''), this.importCsvSurveyId, file.name);
+      if (count === 0) this.showToast('File must contain a header row (or JSON array of objects) and at least one data row.', 'warning');
       this.render();
     };
     reader.readAsText(file);
@@ -5838,32 +6389,147 @@ window.AEApp = {
   },
 
   commitImportedCsvResponses() {
-    const surveyId = this.importCsvSurveyId || this.activeSurveyId;
-    const survey = window.aeStore ? window.aeStore.getSurveyById(surveyId) : null;
-    if (!survey || !Array.isArray(this.importCsvRows) || this.importCsvRows.length === 0) return 0;
-    const mapping = this.importCsvMapping || {};
-    const cols = window.aeStore.getCollectorsForSurvey ? window.aeStore.getCollectorsForSurvey(survey.id) : [];
-    const defaultColId = cols[0] ? cols[0].id : 'col_csv_import';
-    const batch = [];
+    if (!Array.isArray(this.importCsvRows) || this.importCsvRows.length === 0) return 0;
 
-    this.importCsvRows.forEach((row, rIdx) => {
+    const isNewDataset = this.importMode === 'new_dataset';
+    let survey = null;
+    let mapping = this.importCsvMapping || {};
+
+    if (isNewDataset) {
+      if (window.AESession && !window.AESession.hasPermission('CREATE_SURVEY')) {
+        this.showToast('Access Denied: Only HQ Administrators can create surveys.', 'error');
+        return 0;
+      }
+      const colsMeta = Array.isArray(this.importInferredColumns) && this.importInferredColumns.length > 0
+        ? this.importInferredColumns
+        : (this.inferSurveySchemaFromDataset(this.importNewSurveyTitle || 'Imported External Dataset', this.importCsvHeaders || [], this.importCsvRows)._inferredColumns || []);
+
+      const questions = [];
+      const newMapping = {};
+      colsMeta.forEach((col, idx) => {
+        if (!col || col.type === '__skip__') return;
+        if (col.type === '__enumerator__' || col.type === '__submittedAt__') {
+          newMapping[idx] = col.type;
+          return;
+        }
+        const qId = col.qId || ('q_imp_' + (idx + 1));
+        const qObj = {
+          id: qId,
+          type: col.type || 'short_text',
+          title: col.header || `Column ${idx + 1}`,
+          helpText: '',
+          required: false,
+          logic: { enabled: false, condition: 'equals', value: '', target: '' }
+        };
+        if (Array.isArray(col.options) && col.options.length > 0 && ['multiple_choice', 'dropdown', 'checkboxes'].includes(qObj.type)) {
+          qObj.options = col.options;
+        }
+        questions.push(qObj);
+        newMapping[idx] = qId;
+      });
+
+      if (questions.length === 0) {
+        this.showToast('Select at least one data column to create a survey.', 'warning');
+        return 0;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newSurvey = {
+        id: 'srv_imp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        title: String(this.importNewSurveyTitle || this._deriveDatasetTitleFromFileName(this.importCsvFileName)).trim() || 'Imported External Dataset',
+        description: `Imported external dataset (${this.importCsvRows.length} rows, ${questions.length} fields).`,
+        category: 'External Dataset',
+        status: 'Active',
+        collectionMode: 'hybrid',
+        version: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        theme: {
+          accentColor: '#247B50',
+          headerStyle: 'canopy',
+          showProgressBar: true,
+          showQuestionNumbers: true
+        },
+        pages: [
+          {
+            id: 'page_1',
+            title: 'Imported Dataset Fields',
+            description: '',
+            questions
+          }
+        ]
+      };
+
+      const savedSurvey = window.aeStore && typeof window.aeStore.upsertSurvey === 'function'
+        ? window.aeStore.upsertSurvey(newSurvey, true)
+        : newSurvey;
+      survey = savedSurvey || newSurvey;
+      this.activeSurveyId = survey.id;
+      this.importCsvSurveyId = survey.id;
+      mapping = newMapping;
+    } else {
+      const surveyId = this.importCsvSurveyId || this.activeSurveyId;
+      survey = window.aeStore ? window.aeStore.getSurveyById(surveyId) : null;
+    }
+
+    if (!survey) return 0;
+
+    const surveyQuestions = window.aeStore && typeof window.aeStore.getQuestionsForSurvey === 'function'
+      ? window.aeStore.getQuestionsForSurvey(survey)
+      : (survey.pages || []).flatMap((p) => p.questions || []);
+    const qTypeById = {};
+    surveyQuestions.forEach((q) => {
+      if (q && q.id) qTypeById[q.id] = q.type || 'short_text';
+    });
+
+    const cols = window.aeStore && window.aeStore.getCollectorsForSurvey ? window.aeStore.getCollectorsForSurvey(survey.id) : [];
+    const defaultColId = cols[0] ? cols[0].id : 'col_external_import';
+    const utmSource = isNewDataset ? 'external_import' : 'csv_import';
+    const defaultEnum = isNewDataset ? 'External Dataset' : 'CSV Import';
+    const batch = [];
+    const seenBatchHashes = {};
+
+    this.importCsvRows.forEach((row) => {
       const answers = {};
-      let enumerator = 'CSV Import';
+      let enumerator = defaultEnum;
+      let rawEnumerator = '';
+      let rawSubmittedAt = '';
       let submittedAt = new Date().toISOString();
+
       Object.keys(mapping).forEach((colIdxStr) => {
         const target = mapping[colIdxStr];
+        if (!target || target === '__skip__') return;
         const val = row[Number(colIdxStr)];
-        if (val === undefined || val === '') return;
-        if (target === '__enumerator__') enumerator = val;
-        else if (target === '__submittedAt__') {
-          const parsedDate = new Date(val);
-          if (!isNaN(parsedDate.getTime())) submittedAt = parsedDate.toISOString();
+        if (val === undefined || val === null || String(val).trim() === '') return;
+
+        if (target === '__enumerator__') {
+          rawEnumerator = String(val).trim();
+          enumerator = rawEnumerator;
+        } else if (target === '__submittedAt__') {
+          rawSubmittedAt = String(val).trim();
+          const parsedIso = this.coerceImportedValue(val, '__submittedAt__');
+          if (parsedIso) submittedAt = parsedIso;
         } else {
-          answers[target] = val;
+          const coerced = this.coerceImportedValue(val, qTypeById[target] || 'short_text');
+          if (coerced !== '' && (!Array.isArray(coerced) || coerced.length > 0)) {
+            answers[target] = coerced;
+          }
         }
       });
+
       if (Object.keys(answers).length === 0) return;
-      const respId = 'resp_csv_' + Date.now().toString(36) + '_' + rIdx + '_' + Math.random().toString(36).slice(2, 5);
+
+      const canonicalPayload = JSON.stringify({
+        s: survey.id,
+        e: rawEnumerator,
+        t: rawSubmittedAt,
+        a: answers
+      });
+      const baseHash = this.computeFnv1aHash(canonicalPayload);
+      seenBatchHashes[baseHash] = (seenBatchHashes[baseHash] || 0) + 1;
+      const hashSuffix = seenBatchHashes[baseHash] > 1 ? `${baseHash}_${seenBatchHashes[baseHash]}` : baseHash;
+      const respId = `resp_imp_${survey.id}_${hashSuffix}`;
+
       batch.push({
         id: respId,
         clientResponseId: respId,
@@ -5877,30 +6543,63 @@ window.AEApp = {
         syncStatus: 'queued',
         reviewStatus: 'pending_review',
         _preserveMeta: true,
-        utm: { source: 'csv_import' },
+        utm: { source: utmSource },
         answers
       });
     });
 
-    let imported = batch.length;
+    let imported = 0;
+    let skippedDuplicates = 0;
     if (batch.length > 0) {
-      if (typeof window.aeStore.submitResponsesBatch === 'function') {
-        const savedList = window.aeStore.submitResponsesBatch(batch);
-        if (Array.isArray(savedList)) {
-          savedList.forEach((saved, idx) => {
-            if (saved && !saved.utm && batch[idx]) saved.utm = batch[idx].utm;
+      const existingIds = new Set(
+        (window.aeStore && Array.isArray(window.aeStore.responses) ? window.aeStore.responses : [])
+          .filter((r) => r && r.surveyId === survey.id)
+          .map((r) => r.clientResponseId || r.id)
+      );
+
+      if (window.aeStore && typeof window.aeStore.submitResponsesBatch === 'function') {
+        const res = window.aeStore.submitResponsesBatch(batch);
+        if (Array.isArray(res)) {
+          res.forEach((saved) => {
+            if (saved && !saved.utm) saved.utm = { source: utmSource };
           });
-          imported = savedList.length;
+          imported = res.length;
+          skippedDuplicates = typeof res.skippedDuplicates === 'number'
+            ? res.skippedDuplicates
+            : Math.max(0, batch.length - imported);
+        } else if (res && typeof res === 'object') {
+          const list = Array.isArray(res.records) ? res.records : [];
+          list.forEach((saved) => {
+            if (saved && !saved.utm) saved.utm = { source: utmSource };
+          });
+          imported = typeof res.count === 'number' ? res.count : list.length;
+          skippedDuplicates = typeof res.skippedDuplicates === 'number'
+            ? res.skippedDuplicates
+            : Math.max(0, batch.length - imported);
+        } else {
+          imported = batch.length;
         }
-      } else if (typeof window.aeStore.submitResponse === 'function') {
+      } else if (window.aeStore && typeof window.aeStore.submitResponse === 'function') {
         batch.forEach((resp) => {
+          if (existingIds.has(resp.clientResponseId)) {
+            skippedDuplicates++;
+            return;
+          }
+          existingIds.add(resp.clientResponseId);
           const saved = window.aeStore.submitResponse(resp);
           if (saved && !saved.utm) saved.utm = resp.utm;
+          imported++;
         });
-      } else if (Array.isArray(window.aeStore.responses)) {
+      } else if (window.aeStore && Array.isArray(window.aeStore.responses)) {
         for (let i = batch.length - 1; i >= 0; i--) {
           const resp = batch[i];
+          if (existingIds.has(resp.clientResponseId)) {
+            skippedDuplicates++;
+            continue;
+          }
+          existingIds.add(resp.clientResponseId);
           window.aeStore.responses.unshift(resp);
+          imported++;
           if (typeof window.aeStore.enqueueSyncItem === 'function') {
             window.aeStore.enqueueSyncItem('SUBMIT_RESPONSE', resp.id, `Response (${resp.enumerator}) -> ${String(resp.surveyTitle || '').substring(0, 38)}`);
           }
@@ -5917,7 +6616,26 @@ window.AEApp = {
     this.showImportCsvModal = false;
     this.importCsvHeaders = [];
     this.importCsvRows = [];
-    this.showToast(`Imported ${imported} ${imported === 1 ? 'response' : 'responses'} into ${survey.title}.`, 'success');
+    this.importCsvMapping = {};
+    this.importInferredColumns = [];
+    this.importCsvTruncatedCount = 0;
+    this.importCsvTotalRowCount = 0;
+
+    if (isNewDataset) {
+      this.currentStage = 'analyze';
+    }
+
+    const dupNote = skippedDuplicates > 0
+      ? ` (${skippedDuplicates} duplicate ${skippedDuplicates === 1 ? 'row' : 'rows'} skipped)`
+      : '';
+    if (isNewDataset) {
+      this.showToast(`Created "${survey.title}" and imported ${imported} ${imported === 1 ? 'row' : 'rows'}${dupNote}.`, 'success');
+    } else if (imported === 0 && skippedDuplicates > 0) {
+      this.showToast(`Skipped ${skippedDuplicates} already-imported duplicate ${skippedDuplicates === 1 ? 'row' : 'rows'} for ${survey.title}.`, 'warning');
+    } else {
+      this.showToast(`Imported ${imported} ${imported === 1 ? 'response' : 'responses'} into ${survey.title}${dupNote}.`, 'success');
+    }
+
     this.render();
     return imported;
   },
@@ -5970,6 +6688,7 @@ window.AEApp = {
       poster: 'QR Poster',
       invite: 'Invite Link',
       csv_import: 'CSV Import',
+      external_import: 'External Dataset',
       direct_link: 'Direct Link',
       field_app: 'Field App'
     };
@@ -8239,15 +8958,35 @@ window.AEApp = {
             throw new Error('Bundle exceeds maximum item count limit (5,000).');
           }
           const existingIds = new Set(window.aeStore.responses.map((r) => r.clientResponseId || r.id));
+          const toImport = [];
           payload.responses.forEach((r) => {
             const cleanResp = window.aeStore.sanitizeResponseRecord(r);
             if (!cleanResp) return;
             const key = cleanResp.clientResponseId || cleanResp.id;
             if (!existingIds.has(key)) {
-              window.aeStore.submitResponse({ ...cleanResp, _preserveMeta: true });
-              importedCount++;
+              existingIds.add(key);
+              toImport.push({ ...cleanResp, _preserveMeta: true });
             }
           });
+          if (toImport.length > 0) {
+            if (typeof window.aeStore.submitResponsesBatch === 'function') {
+              const res = window.aeStore.submitResponsesBatch(toImport);
+              if (Array.isArray(res)) {
+                importedCount = res.length;
+              } else if (res && typeof res === 'object') {
+                importedCount = typeof res.count === 'number'
+                  ? res.count
+                  : (Array.isArray(res.records) ? res.records.length : toImport.length);
+              } else {
+                importedCount = toImport.length;
+              }
+            } else {
+              toImport.forEach((rec) => {
+                window.aeStore.submitResponse(rec);
+                importedCount++;
+              });
+            }
+          }
         } else if (payload.id && payload.pages) {
           const cleanSurvey = window.aeStore.sanitizeSurveyRecord(payload);
           if (cleanSurvey) window.aeStore.upsertSurvey(cleanSurvey, true);

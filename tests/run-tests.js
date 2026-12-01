@@ -806,5 +806,248 @@ function test(name, fn) {
     assert.strictEqual(app.draftAnswers.q_reg, 'Nakuru');
   });
 
+  // Helper: load js/app.js in an isolated VM context for External Dataset Importer tests
+  function createAppSandbox(mockStore) {
+    const appStorage = {};
+    const appSandbox = {
+      console, Date, Math, JSON, Object, Array, Set, Map, RegExp, Error, Promise, URLSearchParams,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      setInterval: () => 0,
+      clearInterval: () => {},
+      document: { addEventListener: () => {}, getElementById: () => null },
+      localStorage: {
+        getItem: (k) => (k in appStorage ? appStorage[k] : null),
+        setItem: (k, v) => { appStorage[k] = String(v); },
+        removeItem: (k) => { delete appStorage[k]; }
+      },
+      navigator: { onLine: true, userAgent: 'Node-CI' },
+      location: { origin: 'https://ae-survey.pages.dev', pathname: '/index.html', search: '' },
+      aeStore: mockStore || global.aeStore
+    };
+    appSandbox.window = appSandbox;
+    vm.createContext(appSandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8'), appSandbox);
+    return appSandbox.window.AEApp;
+  }
+
+  // 20. (a) External Dataset Importer: parseCsvText delimiter auto-detection & parseExternalDatasetText JSON parsing
+  await test('parseCsvText auto-detects semicolon & tab delimiters and parseExternalDatasetText parses JSON arrays', () => {
+    const app = createAppSandbox();
+    const plain = (v) => JSON.parse(JSON.stringify(v));
+
+    // Semicolon-delimited CSV (European Excel / Kobo export)
+    const semiRows = plain(app.parseCsvText('County;Yield_Kg;Crops\nNakuru;1200;"Maize; Beans"\nKisumu;950;"Sorghum; Millet"'));
+    assert.strictEqual(semiRows.length, 3, 'Semicolon CSV must parse header + 2 data rows');
+    assert.deepStrictEqual(semiRows[0], ['County', 'Yield_Kg', 'Crops']);
+    assert.deepStrictEqual(semiRows[1], ['Nakuru', '1200', 'Maize; Beans']);
+
+    // Tab-delimited TSV
+    const tsvRows = plain(app.parseCsvText('County\tYield_Kg\tEnumerator\nUasin Gishu\t1450\tAlice\nMeru\t880\tBob'));
+    assert.strictEqual(tsvRows.length, 3, 'Tab TSV must parse header + 2 data rows');
+    assert.deepStrictEqual(tsvRows[0], ['County', 'Yield_Kg', 'Enumerator']);
+    assert.deepStrictEqual(tsvRows[1], ['Uasin Gishu', '1450', 'Alice']);
+
+    // JSON array of objects
+    const jsonArr = JSON.stringify([
+      { County: 'Nakuru', Yield: 1200, Crops: ['Maize', 'Beans'] },
+      { County: 'Kisumu', Yield: 950, Crops: ['Sorghum'], Notes: 'Good rains' }
+    ]);
+    const parsedJson = plain(app.parseExternalDatasetText(jsonArr, 'field_export.json'));
+    assert.strictEqual(parsedJson.format, 'json');
+    assert.deepStrictEqual(parsedJson.headers, ['County', 'Yield', 'Crops', 'Notes']);
+    assert.strictEqual(parsedJson.rows.length, 2);
+    assert.strictEqual(parsedJson.rows[0][2], 'Maize; Beans', 'JSON array cell values should serialize cleanly');
+    assert.strictEqual(parsedJson.rows[1][3], 'Good rains');
+
+    // JSON wrapper object ({ data: [...] })
+    const wrapped = plain(app.parseExternalDatasetText(JSON.stringify({ data: [{ A: 1, B: 'x' }] }), 'wrapped.json'));
+    assert.strictEqual(wrapped.format, 'json');
+    assert.deepStrictEqual(wrapped.headers, ['A', 'B']);
+    assert.deepStrictEqual(wrapped.rows, [['1', 'x']]);
+  });
+
+  // 21. (b) External Dataset Importer: inferSurveySchemaFromDataset type inference
+  await test('inferSurveySchemaFromDataset infers number_yield, checkboxes, multiple_choice, date_time, and long_text', () => {
+    const app = createAppSandbox();
+    const headers = [
+      'Enumerator',
+      'Submitted At',
+      'Yield (kg)',
+      'Crops Grown',
+      'County',
+      'Planting Date',
+      'Farmer Feedback'
+    ];
+    const rows = [
+      ['Alice', '15/03/2026', 'KES 1,200', 'Maize; Beans', 'Nakuru', '01/03/2026', 'The certified seed germinated very evenly across all three plots and resisted the dry spell during week four of growth.'],
+      ['Bob', '16/03/2026', 'KES 1,450', 'Maize; Sorghum', 'Kisumu', '02/03/2026', 'Delivery arrived two days late at the agro-dealer depot, so we had to delay top-dressing until the second rain shower.'],
+      ['Carol', '17/03/2026', 'KES 980', 'Beans; Millet', 'Nakuru', '03/03/2026', 'Extension officer follow-up was helpful and spacing training significantly improved cob fill compared to last season.'],
+      ['Dan', '18/03/2026', 'KES 1,100', 'Maize; Beans; Millet', 'Meru', '04/03/2026', 'Input voucher redemption worked smoothly on mobile phone and fertilizer packaging was clearly labeled in Swahili.']
+    ];
+
+    const schema = app.inferSurveySchemaFromDataset('External Field Trial', headers, rows);
+    assert.strictEqual(schema.title, 'External Field Trial');
+    const byHeader = {};
+    schema._inferredColumns.forEach((c) => { byHeader[c.header] = c; });
+
+    assert.strictEqual(byHeader['Enumerator'].type, '__enumerator__');
+    assert.strictEqual(byHeader['Submitted At'].type, '__submittedAt__');
+    assert.strictEqual(byHeader['Yield (kg)'].type, 'number_yield');
+    assert.strictEqual(byHeader['Crops Grown'].type, 'checkboxes');
+    assert(Array.isArray(byHeader['Crops Grown'].options) && byHeader['Crops Grown'].options.includes('Maize') && byHeader['Crops Grown'].options.includes('Sorghum'));
+    assert.strictEqual(byHeader['County'].type, 'multiple_choice');
+    assert(Array.isArray(byHeader['County'].options) && byHeader['County'].options.includes('Nakuru'));
+    assert.strictEqual(byHeader['Planting Date'].type, 'date_time');
+    assert.strictEqual(byHeader['Farmer Feedback'].type, 'long_text');
+
+    const qTypes = Object.fromEntries(schema.pages[0].questions.map((q) => [q.title, q.type]));
+    assert.strictEqual(qTypes['Yield (kg)'], 'number_yield');
+    assert.strictEqual(qTypes['Crops Grown'], 'checkboxes');
+    assert.strictEqual(qTypes['County'], 'multiple_choice');
+    assert.strictEqual(qTypes['Planting Date'], 'date_time');
+    assert.strictEqual(qTypes['Farmer Feedback'], 'long_text');
+  });
+
+  // 22. (c) External Dataset Importer: coerceImportedValue for checkboxes, currency numbers, and DD/MM/YYYY dates
+  await test('coerceImportedValue splits checkboxes, strips KES 1,200 -> 1200, and parses DD/MM/YYYY', () => {
+    const app = createAppSandbox();
+
+    assert.deepStrictEqual(Array.from(app.coerceImportedValue('Maize; Beans; Sorghum', 'checkboxes')), ['Maize', 'Beans', 'Sorghum']);
+    assert.deepStrictEqual(Array.from(app.coerceImportedValue('Drip | Sprinkler', 'checkboxes')), ['Drip', 'Sprinkler']);
+    assert.deepStrictEqual(Array.from(app.coerceImportedValue('A, B, C', 'checkboxes')), ['A', 'B', 'C']);
+
+    assert.strictEqual(app.coerceImportedValue('KES 1,200', 'number_yield'), 1200);
+    assert.strictEqual(app.coerceImportedValue('$2,450.50', 'number_yield'), 2450.5);
+    assert.strictEqual(app.coerceImportedValue('9', 'nps'), 9);
+
+    assert.strictEqual(app.coerceImportedValue('25/03/2026', 'date_time'), '2026-03-25');
+    const submittedIso = app.coerceImportedValue('25/03/2026', '__submittedAt__');
+    assert(typeof submittedIso === 'string' && submittedIso.startsWith('2026-03-25T'), `Expected ISO date for __submittedAt__, got ${submittedIso}`);
+  });
+
+  // 23. (d) External Dataset Importer: autoMapImportColumns does NOT hijack 'Planting Date' as __submittedAt__
+  await test('autoMapImportColumns does not hijack Planting Date as __submittedAt__ and avoids collisions', () => {
+    const plantingSurvey = {
+      id: 's_plant',
+      title: 'Planting Calendar',
+      pages: [{
+        id: 'p1',
+        title: 'P1',
+        questions: [
+          { id: 'q_plant_date', type: 'date_time', title: 'Planting Date' },
+          { id: 'q_harvest_date', type: 'date_time', title: 'Harvest Date' },
+          { id: 'q_county', type: 'multiple_choice', title: 'County' }
+        ]
+      }]
+    };
+    const mockStore = {
+      getSurveyById: (id) => (id === 's_plant' ? plantingSurvey : null),
+      getQuestionsForSurvey: (s) => (s.pages || []).flatMap((p) => p.questions || [])
+    };
+    const app = createAppSandbox(mockStore);
+
+    const headers = ['Planting Date', 'Harvest Date', 'County', 'Submitted At'];
+    const mapping = app.autoMapImportColumns(headers, 's_plant');
+
+    assert.strictEqual(mapping[0], 'q_plant_date', 'Planting Date must map to q_plant_date, NOT __submittedAt__');
+    assert.strictEqual(mapping[1], 'q_harvest_date', 'Harvest Date must map to q_harvest_date');
+    assert.strictEqual(mapping[2], 'q_county');
+    assert.strictEqual(mapping[3], '__submittedAt__', 'Explicit Submitted At column must map to __submittedAt__');
+
+    // Even when no matching question exists, 'Planting Date' must NOT be hijacked as __submittedAt__
+    const headersNoSubmitted = ['Planting Date', 'County'];
+    const mappingNoQuestion = app.autoMapImportColumns(headersNoSubmitted, 's_nonexistent');
+    assert.notStrictEqual(mappingNoQuestion[0], '__submittedAt__', 'Planting Date must never be hijacked as __submittedAt__');
+  });
+
+  // 24. (e) submitResponsesBatch preserves rec.utm before saveToLocalStorage and skips duplicate clientResponseId rows
+  await test('submitResponsesBatch preserves rec.utm before saveToLocalStorage and skips duplicate clientResponseId rows', () => {
+    const dbStorage = {};
+    const dbSandbox = {
+      console, Date, Math, JSON, Object, Array, Set, Map, RegExp, Error, Promise,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      setInterval: () => 0,
+      clearInterval: () => {},
+      localStorage: {
+        getItem: (k) => (k in dbStorage ? dbStorage[k] : null),
+        setItem: (k, v) => { dbStorage[k] = String(v); },
+        removeItem: (k) => { delete dbStorage[k]; }
+      },
+      navigator: { onLine: true, userAgent: 'Node-CI' },
+      location: { origin: 'https://ae-survey.pages.dev', pathname: '/index.html', search: '' }
+    };
+    dbSandbox.window = dbSandbox;
+    vm.createContext(dbSandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/db.js'), 'utf8'), dbSandbox);
+
+    const store = dbSandbox.window.aeStore;
+    store.settings.gasWebAppUrl = 'https://script.google.com/macros/s/ci-test/exec';
+    store.upsertSurvey({
+      id: 'srv_imp_dedup',
+      title: 'Import Dedup Survey',
+      pages: [{ id: 'p1', title: 'P1', questions: [{ id: 'q1', type: 'short_text', title: 'Farmer' }] }]
+    }, false);
+    store.triggerBackgroundSyncNow = () => {};
+
+    let savedUtmByIdDuringSave = {};
+    const origSave = store.saveToLocalStorage.bind(store);
+    store.saveToLocalStorage = (opts) => {
+      savedUtmByIdDuringSave = {};
+      store.responses
+        .filter((r) => r.surveyId === 'srv_imp_dedup')
+        .forEach((r) => { savedUtmByIdDuringSave[r.clientResponseId] = r.utm ? r.utm.source : null; });
+      return origSave(opts);
+    };
+
+    const batch1 = [
+      {
+        clientResponseId: 'resp_imp_hash_001',
+        surveyId: 'srv_imp_dedup',
+        enumerator: 'Importer',
+        utm: { source: 'external_import', medium: 'dataset', campaign: 'q1_trial' },
+        answers: { q1: 'Farmer A' }
+      },
+      {
+        clientResponseId: 'resp_imp_hash_002',
+        surveyId: 'srv_imp_dedup',
+        enumerator: 'Importer',
+        utm: { source: 'csv_import', medium: 'file' },
+        answers: { q1: 'Farmer B' }
+      }
+    ];
+
+    const res1 = store.submitResponsesBatch(batch1);
+    assert(Array.isArray(res1), 'submitResponsesBatch must remain Array-compatible');
+    assert.strictEqual(res1.length, 2);
+    assert.strictEqual(res1.count, 2);
+    assert.strictEqual(res1.skippedDuplicates, 0);
+    assert.strictEqual(savedUtmByIdDuringSave['resp_imp_hash_001'], 'external_import',
+      'rec.utm must already be attached on record 1 BEFORE saveToLocalStorage() runs');
+    assert.strictEqual(savedUtmByIdDuringSave['resp_imp_hash_002'], 'csv_import',
+      'rec.utm must already be attached on record 2 BEFORE saveToLocalStorage() runs');
+
+    // Verify persisted localStorage JSON also contains utm
+    const persisted = JSON.parse(dbStorage['ae_sm_responses_v2'] || '[]');
+    const persistedRow = persisted.find((r) => r.clientResponseId === 'resp_imp_hash_001');
+    assert(persistedRow && persistedRow.utm && persistedRow.utm.source === 'external_import',
+      'Persisted localStorage record must retain utm.source');
+
+    // Re-import: 2 duplicates + 1 new row + 1 intra-batch duplicate of the new row
+    const batch2 = [
+      { clientResponseId: 'resp_imp_hash_001', surveyId: 'srv_imp_dedup', answers: { q1: 'Farmer A' } },
+      { clientResponseId: 'resp_imp_hash_002', surveyId: 'srv_imp_dedup', answers: { q1: 'Farmer B' } },
+      { clientResponseId: 'resp_imp_hash_003', surveyId: 'srv_imp_dedup', utm: { source: 'external_import' }, answers: { q1: 'Farmer C' } },
+      { clientResponseId: 'resp_imp_hash_003', surveyId: 'srv_imp_dedup', utm: { source: 'external_import' }, answers: { q1: 'Farmer C dup' } }
+    ];
+
+    const res2 = store.submitResponsesBatch(batch2);
+    assert.strictEqual(res2.length, 1, 'Only the 1 unique new record should be inserted on re-import');
+    assert.strictEqual(res2.count, 1);
+    assert.strictEqual(res2.skippedDuplicates, 3, 'Must report 2 existing + 1 intra-batch skippedDuplicates');
+    assert.strictEqual(store.responses.filter((r) => r.surveyId === 'srv_imp_dedup').length, 3);
+  });
+
   console.log(`\nALL ${passed} REGRESSION TESTS PASSED.`);
 })();
