@@ -1197,5 +1197,86 @@ function test(name, fn) {
     }
   });
 
+  // 27. Multi-device Survey Reset Propagation (resetEpochs + authoritative pullAll pruning + GAS guard)
+  await test('Survey reset purges pre-reset responses & outbox items on sending devices while preserving post-reset responses', async () => {
+    const dbStorage = {};
+    const dbSandbox = {
+      console, Date, Math, JSON, Object, Array, Set, Map, RegExp, Error, Promise, performance, URL, URLSearchParams, AbortController, encodeURIComponent,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      localStorage: {
+        getItem: (k) => (k in dbStorage ? dbStorage[k] : null),
+        setItem: (k, v) => { dbStorage[k] = String(v); },
+        removeItem: (k) => { delete dbStorage[k]; }
+      },
+      navigator: { onLine: true, userAgent: 'Node-CI' },
+      location: { origin: 'https://ae-survey.pages.dev', pathname: '/field.html', search: '' },
+      BroadcastChannel: undefined,
+      indexedDB: undefined,
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          version: '42',
+          serverTime: '2026-05-10T12:00:00.000Z',
+          surveys: [{ id: 'srv_reset_me', title: 'Reset Target', status: 'Active', pages: [] }],
+          collectors: [],
+          responses: [], // Authoritative pullAll: 0 responses remain on server after reset
+          personnel: []
+        })
+      })
+    };
+    dbSandbox.window = dbSandbox;
+    vm.createContext(dbSandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/db.js'), 'utf8'), dbSandbox);
+    const store = dbSandbox.aeStore;
+    store.settings.gasWebAppUrl = 'https://script.google.com/macros/s/AKfycbTestDeployment123/exec';
+    store.settings.lastDeltaSyncAt = null;
+    store.surveys = [
+      { id: 'srv_reset_me', title: 'Reset Target', status: 'Active', pages: [] },
+      { id: 'srv_other', title: 'Other Survey', status: 'Active', pages: [] }
+    ];
+    store.responses = [
+      { id: 'r_old_synced', clientResponseId: 'r_old_synced', surveyId: 'srv_reset_me', submittedAt: '2026-05-10T09:00:00.000Z', syncStatus: 'synced', answers: { q1: 'old' } },
+      { id: 'r_old_queued', clientResponseId: 'r_old_queued', surveyId: 'srv_reset_me', submittedAt: '2026-05-10T09:30:00.000Z', syncStatus: 'queued', answers: { q1: 'old queued' } },
+      { id: 'r_new_after', clientResponseId: 'r_new_after', surveyId: 'srv_reset_me', submittedAt: '2026-05-10T11:00:00.000Z', syncStatus: 'queued', answers: { q1: 'fresh post-reset' } },
+      { id: 'r_other_srv', clientResponseId: 'r_other_srv', surveyId: 'srv_other', submittedAt: '2026-05-10T08:00:00.000Z', syncStatus: 'synced', answers: { q1: 'untouched' } }
+    ];
+    store.syncQueue = [
+      { action: 'SUBMIT_RESPONSE', recordId: 'r_old_queued', surveyId: 'srv_reset_me', createdAt: '2026-05-10T09:30:00.000Z' },
+      { action: 'SUBMIT_RESPONSE', recordId: 'r_new_after', surveyId: 'srv_reset_me', createdAt: '2026-05-10T11:00:00.000Z' }
+    ];
+    store.runnerDrafts = {
+      srv_reset_me: { updatedAt: '2026-05-10T09:15:00.000Z', answers: { q1: 'stale draft' } }
+    };
+
+    // 1. applySurveyResetEpochs purges pre-reset synced + queued + queue + draft, keeps post-reset & other survey
+    const epochRes = store.applySurveyResetEpochs({ srv_reset_me: '2026-05-10T10:00:00.000Z' });
+    assert.strictEqual(epochRes.purgedResponses, 2, 'Must purge both pre-reset synced and pre-reset queued responses');
+    assert.strictEqual(epochRes.purgedQueue, 1, 'Must purge pre-reset queued outbox item');
+    assert.strictEqual(store.responses.some((r) => r.id === 'r_old_synced'), false);
+    assert.strictEqual(store.responses.some((r) => r.id === 'r_old_queued'), false);
+    assert.strictEqual(store.responses.some((r) => r.id === 'r_new_after'), true, 'Post-reset response must be preserved');
+    assert.strictEqual(store.responses.some((r) => r.id === 'r_other_srv'), true, 'Other survey response must be preserved');
+    assert.strictEqual(store.syncQueue.length, 1);
+    assert.strictEqual(store.syncQueue[0].recordId, 'r_new_after');
+    assert.strictEqual(store.runnerDrafts.srv_reset_me, undefined, 'Stale pre-reset runner draft must be cleared');
+
+    // 2. Even without resetEpochs (older Code.gs), authoritative pullAll drops previously synced local responses missing from server
+    store.responses.push({
+      id: 'r_ghost_synced',
+      clientResponseId: 'r_ghost_synced',
+      surveyId: 'srv_reset_me',
+      submittedAt: '2026-05-10T11:30:00.000Z',
+      syncStatus: 'synced',
+      answers: { q1: 'deleted on server' }
+    });
+    const pullRes = await store.pullFromGoogleSheets({ forceFull: true, reason: 'test_reset_reconcile' });
+    assert.strictEqual(pullRes.ok, true);
+    assert.strictEqual(store.responses.some((r) => r.id === 'r_ghost_synced'), false, 'pullAll must remove locally synced responses deleted on server');
+    assert.strictEqual(store.responses.some((r) => r.id === 'r_new_after'), true, 'pullAll must still keep unsynced post-reset queued response');
+  });
+
   console.log(`\nALL ${passed} REGRESSION TESTS PASSED.`);
 })();

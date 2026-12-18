@@ -5892,6 +5892,98 @@ class AESurveyStore {
   }
 
   /**
+   * Applies server-side per-survey response reset epochs (`{ [surveyId]: isoTimestamp }`).
+   * Purges any local responses, queued outbox submissions, and saved drafts created on or before
+   * the survey's reset timestamp so sending devices never retain or recount wiped responses.
+   */
+  applySurveyResetEpochs(remoteEpochs) {
+    if (!remoteEpochs || typeof remoteEpochs !== 'object') {
+      return { changed: false, purgedResponses: 0, purgedQueue: 0 };
+    }
+    if (!this.settings.surveyResetEpochs || typeof this.settings.surveyResetEpochs !== 'object') {
+      this.settings.surveyResetEpochs = {};
+    }
+    let epochsUpdated = false;
+    Object.entries(remoteEpochs).forEach(([sid, iso]) => {
+      const cleanSid = String(sid || '').trim();
+      const incomingMs = Date.parse(iso || '');
+      if (!cleanSid || !Number.isFinite(incomingMs)) return;
+      const existingMs = Date.parse(this.settings.surveyResetEpochs[cleanSid] || '');
+      if (!Number.isFinite(existingMs) || incomingMs > existingMs) {
+        this.settings.surveyResetEpochs[cleanSid] = new Date(incomingMs).toISOString();
+        epochsUpdated = true;
+      }
+    });
+
+    const activeEpochs = this.settings.surveyResetEpochs;
+    const purgedIds = new Set();
+    let purgedResponses = 0;
+
+    if (Array.isArray(this.responses) && this.responses.length > 0) {
+      this.responses = this.responses.filter((r) => {
+        if (!r || !r.surveyId) return true;
+        const resetIso = activeEpochs[r.surveyId];
+        if (!resetIso) return true;
+        const resetMs = Date.parse(resetIso);
+        if (!Number.isFinite(resetMs)) return true;
+        const respMs = Date.parse(r.submittedAt || r.syncedAt || '');
+        const shouldPurge = Number.isFinite(respMs) ? respMs <= resetMs : r.syncStatus === 'synced';
+        if (shouldPurge) {
+          if (r.id) purgedIds.add(String(r.id));
+          if (r.clientResponseId) purgedIds.add(String(r.clientResponseId));
+          purgedResponses++;
+          return false;
+        }
+        return true;
+      });
+    }
+
+    let purgedQueue = 0;
+    if (Array.isArray(this.syncQueue) && this.syncQueue.length > 0) {
+      const beforeLen = this.syncQueue.length;
+      this.syncQueue = this.syncQueue.filter((q) => {
+        if (!q) return false;
+        if (q.action === 'SUBMIT_RESPONSE') {
+          if (q.recordId && purgedIds.has(String(q.recordId))) return false;
+          const sid = q.surveyId ? String(q.surveyId) : '';
+          if (sid && activeEpochs[sid]) {
+            const resetMs = Date.parse(activeEpochs[sid]);
+            const qMs = Date.parse(q.createdAt || '');
+            if (Number.isFinite(resetMs) && Number.isFinite(qMs) && qMs <= resetMs) {
+              return false;
+            }
+          }
+        }
+        return true;
+      });
+      purgedQueue = beforeLen - this.syncQueue.length;
+    }
+
+    if (this.runnerDrafts && typeof this.runnerDrafts === 'object') {
+      let draftsChanged = false;
+      Object.entries(activeEpochs).forEach(([sid, resetIso]) => {
+        const draft = this.runnerDrafts[sid];
+        if (!draft) return;
+        const resetMs = Date.parse(resetIso);
+        const draftMs = Date.parse(draft.updatedAt || '');
+        if (Number.isFinite(resetMs) && (!Number.isFinite(draftMs) || draftMs <= resetMs)) {
+          delete this.runnerDrafts[sid];
+          draftsChanged = true;
+        }
+      });
+      if (draftsChanged) {
+        this._safeLocalStorageSet(AE_STORAGE_KEYS.RUNNER_DRAFTS, JSON.stringify(this.runnerDrafts));
+      }
+    }
+
+    return {
+      changed: epochsUpdated || purgedResponses > 0 || purgedQueue > 0,
+      purgedResponses,
+      purgedQueue
+    };
+  }
+
+  /**
    * Purges all responses (test data) for a single survey locally and in Google Sheets
    * while preserving the survey schema, translations, collectors, and shared URL.
    * Requires Admin session for remote Google Sheets purge.
@@ -5915,6 +6007,10 @@ class AESurveyStore {
       this._safeLocalStorageSet(AE_STORAGE_KEYS.RUNNER_DRAFTS, JSON.stringify(this.runnerDrafts));
     }
     this.settings.lastDeltaSyncAt = null;
+    if (!this.settings.surveyResetEpochs || typeof this.settings.surveyResetEpochs !== 'object') {
+      this.settings.surveyResetEpochs = {};
+    }
+    this.settings.surveyResetEpochs[targetId] = new Date().toISOString();
     this.saveToLocalStorage({ stores: ['responses', 'syncQueue', 'settings'], meta: { reason: 'responses_cleared', surveyId: targetId, localCleared } });
 
     // 2. Purge remote rows from Google Sheets (master + dedicated tab) if online & configured
@@ -5950,6 +6046,11 @@ class AESurveyStore {
           remoteDedicatedCleared = Number(data.deletedDedicatedRows || 0);
           if (data.version !== undefined && data.version !== null) {
             this.settings.cloudDbVersion = String(data.version);
+          }
+          if (data.resetEpochs && typeof data.resetEpochs === 'object') {
+            this.applySurveyResetEpochs(data.resetEpochs);
+          } else if (data.resetAt) {
+            this.applySurveyResetEpochs({ [targetId]: data.resetAt });
           }
           this.settings.lastSyncedAt = new Date().toISOString();
           this.saveToLocalStorage({ stores: ['settings'] });
@@ -6570,6 +6671,9 @@ class AESurveyStore {
           if (data.personnel && Array.isArray(data.personnel) && data.personnel.length) {
             this.mergePersonnelFromCloud(data.personnel);
           }
+          if (data.resetEpochs && typeof data.resetEpochs === 'object') {
+            this.applySurveyResetEpochs(data.resetEpochs);
+          }
           if (sentSurveySync) {
             this._surveysDirty = false;
           }
@@ -6858,12 +6962,19 @@ class AESurveyStore {
       }
     }
 
-    const changed = surveysUpdated > 0 || collectorsChanged;
+    const resetResult = data.resetEpochs && typeof data.resetEpochs === 'object'
+      ? this.applySurveyResetEpochs(data.resetEpochs)
+      : { changed: false, purgedResponses: 0, purgedQueue: 0 };
+
+    const changed = surveysUpdated > 0 || collectorsChanged || resetResult.changed;
     if (changed) {
       const storesToSave = [];
       if (surveysUpdated > 0) storesToSave.push('surveys');
       if (collectorsChanged) storesToSave.push('collectors');
-      this.saveToLocalStorage({ stores: storesToSave, meta: { surveysUpdated } });
+      if (resetResult.purgedResponses > 0) storesToSave.push('responses');
+      if (resetResult.purgedQueue > 0) storesToSave.push('syncQueue');
+      if (resetResult.changed) storesToSave.push('settings');
+      this.saveToLocalStorage({ stores: storesToSave, meta: { surveysUpdated, purgedResponses: resetResult.purgedResponses } });
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
         window.dispatchEvent(new CustomEvent('ae-cloud-data-updated', {
           detail: {
@@ -6998,13 +7109,27 @@ class AESurveyStore {
 
         // Version-checked short-circuit: skip merge and localStorage/IDB writes!
         if (data.unchanged === true) {
-          if (data.version !== undefined && data.version !== null && String(data.version) !== String(this.settings.cloudDbVersion || '')) {
+          const unchangedReset = data.resetEpochs && typeof data.resetEpochs === 'object'
+            ? this.applySurveyResetEpochs(data.resetEpochs)
+            : { changed: false, purgedResponses: 0, purgedQueue: 0 };
+          const verChanged = data.version !== undefined && data.version !== null && String(data.version) !== String(this.settings.cloudDbVersion || '');
+          if (verChanged) {
             this.settings.cloudDbVersion = String(data.version);
-            this.saveToLocalStorage({ stores: ['settings'], broadcast: false });
+          }
+          if (verChanged || unchangedReset.changed) {
+            const storesToSave = ['settings'];
+            if (unchangedReset.purgedResponses > 0) storesToSave.push('responses');
+            if (unchangedReset.purgedQueue > 0) storesToSave.push('syncQueue');
+            this.saveToLocalStorage({ stores: storesToSave, broadcast: unchangedReset.purgedResponses > 0 });
+            if (unchangedReset.purgedResponses > 0 && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('ae-cloud-data-updated', {
+                detail: { changed: true, newResponsesCount: 0, surveysUpdated: 0, reason: 'survey_reset_purge' }
+              }));
+            }
           }
           return {
             ok: true,
-            unchanged: true,
+            unchanged: !unchangedReset.changed,
             version: data.version ?? this.settings.cloudDbVersion ?? null,
             surveysCount: this.surveys.length,
             responsesCount: this.responses.length,
@@ -7090,9 +7215,20 @@ class AESurveyStore {
           });
           const seedMap = new Map(getInitialSeedData().responses.map((sr) => [sr.id, sr]));
           const healedResponseIds = new Set();
+          const isFullSnapshot = usedAction === 'pullAll';
+          const remoteSurveyIdSet = new Set(
+            Array.isArray(data.surveys) ? data.surveys.map((s) => s && s.id).filter(Boolean) : []
+          );
           this.responses.forEach((localResp) => {
             const key = localResp.clientResponseId || localResp.id;
             if (!respMap.has(key)) {
+              // On an authoritative full pull (pullAll), any previously synced response missing from
+              // Google Sheets was cleared/reset on the server -> prune it from this device.
+              const belongsToRemoteSurvey = remoteSurveyIdSet.size === 0 || remoteSurveyIdSet.has(localResp.surveyId);
+              if (isFullSnapshot && localResp.syncStatus === 'synced' && belongsToRemoteSurvey) {
+                responsesChanged = true;
+                return;
+              }
               respMap.set(key, localResp);
             } else {
               // Preserve rich local answers and pending supervisor review state
@@ -7144,6 +7280,13 @@ class AESurveyStore {
               syncQueueChanged = true;
             }
           }
+        }
+
+        // Apply server-side survey reset epochs (purges pre-reset responses & outbox items on delta or full pulls)
+        if (data.resetEpochs && typeof data.resetEpochs === 'object') {
+          const epochRes = this.applySurveyResetEpochs(data.resetEpochs);
+          if (epochRes.purgedResponses > 0) responsesChanged = true;
+          if (epochRes.purgedQueue > 0) syncQueueChanged = true;
         }
 
         // Merge remote personnel (staff credentials, roles, and PIN updates)

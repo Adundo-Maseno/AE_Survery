@@ -279,7 +279,8 @@ function doGet(e) {
           ok: true,
           unchanged: true,
           version: currentVersion,
-          serverTime: new Date().toISOString()
+          serverTime: new Date().toISOString(),
+          resetEpochs: getSurveyResetEpochs_()
         });
       }
       ensureDatabaseInitialized_();
@@ -288,6 +289,7 @@ function doGet(e) {
         ok: true,
         version: currentVersion,
         serverTime: new Date().toISOString(),
+        resetEpochs: getSurveyResetEpochs_(),
         surveys: data.surveys,
         collectors: data.collectors,
         responses: data.responses,
@@ -303,7 +305,8 @@ function doGet(e) {
           unchanged: true,
           delta: true,
           version: deltaVersion,
-          serverTime: new Date().toISOString()
+          serverTime: new Date().toISOString(),
+          resetEpochs: getSurveyResetEpochs_()
         });
       }
       ensureDatabaseInitialized_();
@@ -314,6 +317,7 @@ function doGet(e) {
         delta: true,
         version: deltaVersion,
         serverTime: new Date().toISOString(),
+        resetEpochs: getSurveyResetEpochs_(),
         surveys: deltaData.surveys,
         collectors: deltaData.collectors,
         personnel: deltaData.personnel,
@@ -339,6 +343,7 @@ function doGet(e) {
             ok: true,
             survey: cachedObj.survey || null,
             collectors: Array.isArray(cachedObj.collectors) ? cachedObj.collectors : [],
+            resetEpochs: getSurveyResetEpochs_(),
             version: surveyVersion,
             serverTime: new Date().toISOString()
           });
@@ -372,6 +377,7 @@ function doGet(e) {
         ok: true,
         survey: targetSurvey,
         collectors: surveyCollectors,
+        resetEpochs: getSurveyResetEpochs_(),
         version: surveyVersion,
         serverTime: new Date().toISOString()
       });
@@ -822,6 +828,8 @@ function doPost(e) {
           surveyId: String(payload.surveyId),
           deletedMasterRows: clearStats.deletedMasterRows,
           deletedDedicatedRows: clearStats.deletedDedicatedRows,
+          resetAt: clearStats.resetAt || new Date().toISOString(),
+          resetEpochs: getSurveyResetEpochs_(),
           version: clearVersion,
           serverTime: new Date().toISOString()
         });
@@ -895,6 +903,7 @@ function doPost(e) {
           responsesInserted: batchStats.inserted,
           duplicatesSkipped: batchStats.skipped,
           syncedResponseIds: batchStats.syncedIds,
+          resetEpochs: getSurveyResetEpochs_(),
           personnel: readPersonnelRows_(SpreadsheetApp.getActiveSpreadsheet()),
           serverTime: new Date().toISOString(),
           counts: getRowCounts_()
@@ -1398,6 +1407,7 @@ function appendResponsesIdempotent_(responses, surveyMap) {
   var newMasterRows = [];
   var pendingNewIndex = {};
   var dedicatedBySurvey = {};
+  var resetEpochs = getSurveyResetEpochs_();
 
   function queueDedicated_(surveyObj, respObj, respId) {
     if (!surveyObj || !surveyObj.id) return;
@@ -1416,6 +1426,18 @@ function appendResponsesIdempotent_(responses, surveyMap) {
     var r = responses[i];
     if (!r) continue;
     var clientRespId = String(r.clientResponseId || r.id || Utilities.getUuid());
+
+    // Ignore stale pre-reset responses so sending devices never resurrect wiped test data
+    var rSurveyId = String(r.surveyId || '').trim();
+    if (rSurveyId && resetEpochs[rSurveyId]) {
+      var resetMs = Date.parse(resetEpochs[rSurveyId]);
+      var subMs = Date.parse(r.submittedAt || '');
+      if (isFinite(resetMs) && isFinite(subMs) && subMs <= resetMs) {
+        skipped++;
+        syncedIds.push(clientRespId);
+        continue;
+      }
+    }
 
     var gps = r.gps || {};
     var qaFlagsStr = Array.isArray(r.qaFlags) ? r.qaFlags.join(', ') : (r.qaFlags || '');
@@ -2220,6 +2242,34 @@ function deleteRowById_(sheetName, colIndex, idValue) {
 }
 
 /**
+ * Reads per-survey response reset timestamps from ScriptProperties so all sending devices
+ * can prune stale pre-reset responses on their next pull or sync.
+ */
+function getSurveyResetEpochs_() {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty('AE_SURVEY_RESET_EPOCHS');
+    if (!raw) return {};
+    var parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function recordSurveyResetEpoch_(surveyId, isoTimestamp) {
+  var targetId = String(surveyId || '').trim();
+  var ts = isoTimestamp || new Date().toISOString();
+  if (!targetId) return ts;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var epochs = getSurveyResetEpochs_();
+    epochs[targetId] = ts;
+    props.setProperty('AE_SURVEY_RESET_EPOCHS', JSON.stringify(epochs));
+  } catch (e) {}
+  return ts;
+}
+
+/**
  * Purges all response rows for a single surveyId from both the master Responses sheet
  * and the survey's dedicated sheet tab while preserving Row 1 headers, questions,
  * collectors, and the shared survey URL.
@@ -2229,7 +2279,9 @@ function clearSurveyResponses_(surveyId) {
   var targetId = String(surveyId || '').trim();
   var deletedMasterRows = 0;
   var deletedDedicatedRows = 0;
-  if (!targetId) return { deletedMasterRows: 0, deletedDedicatedRows: 0 };
+  if (!targetId) return { deletedMasterRows: 0, deletedDedicatedRows: 0, resetAt: '' };
+
+  var resetAt = recordSurveyResetEpoch_(targetId, new Date().toISOString());
 
   // 1. Purge matching rows from master Responses sheet in one batched rewrite
   var respSheet = ss.getSheetByName(DB_CONFIG.SHEETS.RESPONSES);
@@ -2271,7 +2323,8 @@ function clearSurveyResponses_(surveyId) {
 
   return {
     deletedMasterRows: deletedMasterRows,
-    deletedDedicatedRows: deletedDedicatedRows
+    deletedDedicatedRows: deletedDedicatedRows,
+    resetAt: resetAt
   };
 }
 
