@@ -1118,5 +1118,84 @@ function test(name, fn) {
     assert.strictEqual(app.showNewProjectModal, false);
   });
 
+  // 26. Formatted Single Response Export (PDF/Print & Word .doc) + Privacy Guard + Inspector UI
+  await test('AEReportExport builds formatted single-response PDF/Word dossiers and enforces public report guard', () => {
+    const richSurvey = {
+      id: 'srv_single_fmt',
+      title: 'Seed Trial Assessment 2026',
+      schemaVersion: 2,
+      scoring: { enabled: true, tiers: [{ label: 'Gold', minPct: 80 }, { label: 'Standard', minPct: 0 }] },
+      pages: [
+        {
+          id: 'p1',
+          title: 'Farmer Profile',
+          questions: [
+            { id: 'q_reg', type: 'multiple_choice', title: 'Region', options: ['Nakuru', 'Kisumu'], optionPoints: { Nakuru: 10, Kisumu: 5 } },
+            { id: 'q_crops', type: 'checkboxes', title: 'Crops grown', options: ['Maize', 'Beans'] },
+            { id: 'q_mat', type: 'matrix', title: 'Trait ratings', rows: ['Yield', 'Drought'], columns: ['Good', 'Excellent'] },
+            { id: 'q_note', type: 'long_text', title: 'Field notes' }
+          ]
+        }
+      ]
+    };
+    const richResp = {
+      id: 'resp_fmt_001',
+      surveyId: 'srv_single_fmt',
+      enumerator: 'Grace Wanjiku',
+      submittedAt: '2026-05-10T09:30:00Z',
+      durationSec: 185,
+      syncStatus: 'synced',
+      reviewStatus: 'approved',
+      reviewNote: 'Verified with weigh slip',
+      gps: { lat: -0.3031, lng: 36.08, label: 'Nakuru West' },
+      answers: {
+        q_reg: 'Nakuru',
+        q_crops: ['Maize', 'Beans'],
+        q_mat: { Yield: 'Excellent', Drought: 'Good' },
+        q_note: 'Strong germination <script>alert(1)</script>'
+      },
+      editHistory: [
+        { editedAt: '2026-05-10T10:00:00Z', questionId: 'q_reg', oldValue: 'Kisumu', newValue: 'Nakuru', editedBy: 'Peter Kamau', reason: 'GPS confirmed' }
+      ]
+    };
+
+    const html = AEReportExport.buildSingleResponseHTML(richSurvey, richResp, { forWord: false });
+    assert(html.includes('Seed Trial Assessment 2026'), 'Formatted response must include survey title');
+    assert(html.includes('resp_fmt_001'), 'Formatted response must include record ID');
+    assert(html.includes('Grace Wanjiku'), 'Formatted response must include enumerator');
+    assert(html.includes('Supervisor Approved'), 'Formatted response must include review status badge');
+    assert(html.includes('Verified with weigh slip'), 'Formatted response must include supervisor note');
+    assert(html.includes('Nakuru') && html.includes('Maize') && html.includes('Excellent'), 'Formatted response must render choice, checkbox, and matrix answers');
+    assert(html.includes('Supervisor Edit Audit Trail'), 'Formatted response must render edit audit trail');
+    assert(!html.includes('<script>alert(1)</script>'), 'Formatted response must escape raw HTML/script payloads');
+
+    const wordHtml = AEReportExport.buildSingleResponseHTML(richSurvey, richResp, { forWord: true });
+    assert(wordHtml.includes('urn:schemas-microsoft-com:office:word'), 'Word export HTML must include Office Word XML namespace');
+    assert(!wordHtml.includes('Print / Save as PDF'), 'Word export HTML must omit browser print toolbar');
+
+    // Privacy guard: public report mode must block single-response exports
+    const origPublic = global.AEApp.isPublicReportMode;
+    try {
+      global.AEApp.isPublicReportMode = true;
+      assert.strictEqual(AEReportExport.exportSingleResponsePDF('srv_single_fmt', 'resp_fmt_001'), false);
+      assert.strictEqual(AEReportExport.exportSingleResponseWordDoc('srv_single_fmt', 'resp_fmt_001'), false);
+    } finally {
+      global.AEApp.isPublicReportMode = origPublic;
+    }
+
+    // Inspector UI must expose Jump-to-response picker + PDF & Word download buttons
+    const origGetQs = global.aeStore.getQuestionsForSurvey;
+    global.aeStore.getQuestionsForSurvey = (s) => (s.pages || []).flatMap((p) => p.questions || []);
+    try {
+      AEAnalytics.individualIndex = 0;
+      const inspectorHtml = AEAnalytics.renderIndividualInspector(richSurvey, [richResp]);
+      assert(inspectorHtml.includes('exportSingleResponsePDF'), 'Inspector must render PDF download button');
+      assert(inspectorHtml.includes('exportSingleResponseWordDoc'), 'Inspector must render Word (.doc) download button');
+      assert(inspectorHtml.includes('setIndividualResponseIndex'), 'Inspector must render jump-to-response selector');
+    } finally {
+      global.aeStore.getQuestionsForSurvey = origGetQs;
+    }
+  });
+
   console.log(`\nALL ${passed} REGRESSION TESTS PASSED.`);
 })();

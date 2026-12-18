@@ -6387,42 +6387,77 @@ window.AEAnalytics = {
     if (this.individualIndex >= responses.length) this.individualIndex = 0;
     const r = responses[this.individualIndex];
     const questions = window.aeStore.getQuestionsForSurvey(survey);
+    const safeSurveyIdJs = AEApp.escapeJs(survey.id);
+    const safeRespIdJs = AEApp.escapeJs(r.id);
 
     return `
-      <div class="bg-white border border-[#E4E7E4] rounded-[8px] p-5 shadow-xs space-y-4">
-        <!-- Paging Header -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#EFEFEF]">
-          <div class="flex items-center gap-2">
-            <button onclick="AEApp.stepIndividualResponse(-1, ${responses.length})" ${this.individualIndex === 0 ? 'disabled' : ''}
-              class="h-8 w-8 rounded-[6px] border border-[#CFD5D0] bg-white hover:bg-[#F4F6F4] disabled:opacity-40 flex items-center justify-center ae-press">
-              <i class="fa-solid fa-chevron-left text-xs"></i>
+      <div class="bg-white border border-[#E4E7E4] rounded-[10px] p-5 shadow-xs space-y-4">
+        <!-- Paging, Quick Picker & Formatted Download Header -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-[#EFEFEF]">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="AEApp.stepIndividualResponse(-1, ${responses.length})" ${this.individualIndex === 0 ? 'disabled' : ''}
+              aria-label="Previous response"
+              class="h-8 w-8 rounded-[6px] border border-[#BFC8C1] bg-white hover:bg-[#F4F6F4] disabled:opacity-40 flex items-center justify-center ae-press">
+              <i class="fa-solid fa-chevron-left text-xs" aria-hidden="true"></i>
             </button>
             <span class="text-xs font-semibold tabular-nums text-[#111613]">
               Record ${this.individualIndex + 1} of ${responses.length}
             </span>
-            <button onclick="AEApp.stepIndividualResponse(1, ${responses.length})" ${this.individualIndex === responses.length - 1 ? 'disabled' : ''}
-              class="h-8 w-8 rounded-[6px] border border-[#CFD5D0] bg-white hover:bg-[#F4F6F4] disabled:opacity-40 flex items-center justify-center ae-press">
-              <i class="fa-solid fa-chevron-right text-xs"></i>
+            <button type="button" onclick="AEApp.stepIndividualResponse(1, ${responses.length})" ${this.individualIndex === responses.length - 1 ? 'disabled' : ''}
+              aria-label="Next response"
+              class="h-8 w-8 rounded-[6px] border border-[#BFC8C1] bg-white hover:bg-[#F4F6F4] disabled:opacity-40 flex items-center justify-center ae-press">
+              <i class="fa-solid fa-chevron-right text-xs" aria-hidden="true"></i>
             </button>
+
+            <select aria-label="Jump to specific response"
+              onchange="AEApp.setIndividualResponseIndex(this.value, ${responses.length})"
+              class="h-8 px-2.5 rounded-[6px] border border-[#BFC8C1] bg-[#FAFBF9] text-xs font-medium text-[#111613] max-w-[260px] truncate cursor-pointer">
+              ${responses
+                .map((item, idx) => {
+                  const dt = item.submittedAt && !isNaN(new Date(item.submittedAt).getTime())
+                    ? new Date(item.submittedAt).toISOString().slice(0, 10)
+                    : '';
+                  const label = `#${idx + 1} · ${item.enumerator || 'Respondent'}${dt ? ' · ' + dt : ''} (${item.id})`;
+                  return `<option value="${idx}" ${idx === this.individualIndex ? 'selected' : ''}>${AEApp.escapeHtml(label)}</option>`;
+                })
+                .join('')}
+            </select>
           </div>
 
-          <!-- Supervisor Review Actions -->
-          <div class="flex items-center gap-2">
+          <!-- Formatted Single-Response Download & Supervisor Review Actions -->
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex items-center gap-1.5 pr-2 sm:border-r sm:border-[#E4E7E4]">
+              <button type="button" onclick="AEReportExport.exportSingleResponsePDF('${safeSurveyIdJs}', '${safeRespIdJs}')"
+                title="Open formatted print / Save-as-PDF dossier for this response"
+                aria-label="Download formatted PDF for response ${AEApp.escapeAttr(r.id)}"
+                class="h-8 px-2.5 rounded-[6px] bg-[#141A17] hover:bg-[#232C27] text-white text-xs font-semibold ae-press inline-flex items-center gap-1.5">
+                <i class="fa-regular fa-file-pdf text-[11px]" aria-hidden="true"></i>
+                <span>PDF</span>
+              </button>
+              <button type="button" onclick="AEReportExport.exportSingleResponseWordDoc('${safeSurveyIdJs}', '${safeRespIdJs}')"
+                title="Download formatted Microsoft Word (.doc) dossier for this response"
+                aria-label="Download formatted Word document for response ${AEApp.escapeAttr(r.id)}"
+                class="h-8 px-2.5 rounded-[6px] border border-[#247B50] bg-[#F3FBF6] hover:bg-[#DCFAE5] text-[#0D3520] text-xs font-semibold ae-press inline-flex items-center gap-1.5">
+                <i class="fa-regular fa-file-word text-[11px] text-[#247B50]" aria-hidden="true"></i>
+                <span>Word (.doc)</span>
+              </button>
+            </div>
+
             ${
               r.reviewStatus === 'approved'
                 ? `<span class="px-2.5 py-1 rounded-[4px] text-xs font-semibold bg-[#DCFAE5] text-[#04250E] border border-[#247B50]/30 inline-flex items-center gap-1.5">
-                    <i class="fa-solid fa-user-check text-[#247B50] text-xs"></i> Supervisor Approved
+                    <i class="fa-solid fa-user-check text-[#247B50] text-xs" aria-hidden="true"></i> Supervisor Approved
                   </span>`
                 : r.reviewStatus === 'flagged'
                 ? `<span class="px-2.5 py-1 rounded-[4px] text-xs font-semibold bg-[#FFEDEA] text-[#831C1E] border border-[#F5C2C0] inline-flex items-center gap-1.5">
-                    <i class="fa-solid fa-flag text-[#C4242A] text-xs"></i> Flagged Anomaly
+                    <i class="fa-solid fa-flag text-[#C4242A] text-xs" aria-hidden="true"></i> Flagged Anomaly
                   </span>`
                 : r.reviewStatus === 'rejected'
                 ? `<span class="px-2.5 py-1 rounded-[4px] text-xs font-semibold bg-[#FEE2E2] text-[#7F1D1D] border border-[#F5C2C0] inline-flex items-center gap-1.5">
-                    <i class="fa-solid fa-ban text-[#C4242A] text-xs"></i> Rejected
+                    <i class="fa-solid fa-ban text-[#C4242A] text-xs" aria-hidden="true"></i> Rejected
                   </span>`
                 : `<span class="px-2.5 py-1 rounded-[4px] text-xs font-medium bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] inline-flex items-center gap-1.5">
-                    <i class="fa-regular fa-clock text-xs"></i> Pending Review
+                    <i class="fa-regular fa-clock text-xs" aria-hidden="true"></i> Pending Review
                   </span>`
             }
             ${
@@ -6432,17 +6467,17 @@ window.AEAnalytics = {
             }
             ${
               r.reviewStatus !== 'approved'
-                ? `<button onclick="AEApp.approveSingleResponse('${r.id}')"
+                ? `<button type="button" onclick="AEApp.approveSingleResponse('${safeRespIdJs}')"
                     class="h-8 px-2.5 rounded-[5px] border border-[#247B50] bg-white hover:bg-[#DCFAE5] text-[#247B50] text-xs font-semibold ae-press inline-flex items-center gap-1">
-                    <i class="fa-solid fa-check"></i> Sign-off
+                    <i class="fa-solid fa-check" aria-hidden="true"></i> Sign-off
                   </button>`
                 : ''
             }
             ${
               r.reviewStatus !== 'flagged'
-                ? `<button onclick="AEApp.flagSingleResponse('${r.id}')"
-                    class="h-8 px-2.5 rounded-[5px] border border-[#CFD5D0] bg-white hover:bg-[#FFFBEB] text-[#92400E] text-xs font-semibold ae-press inline-flex items-center gap-1">
-                    <i class="fa-solid fa-flag"></i> Flag
+                ? `<button type="button" onclick="AEApp.flagSingleResponse('${safeRespIdJs}')"
+                    class="h-8 px-2.5 rounded-[5px] border border-[#BFC8C1] bg-white hover:bg-[#FFFBEB] text-[#92400E] text-xs font-semibold ae-press inline-flex items-center gap-1">
+                    <i class="fa-solid fa-flag" aria-hidden="true"></i> Flag
                   </button>`
                 : ''
             }

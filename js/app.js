@@ -8759,6 +8759,14 @@ window.AEApp = {
     }
   },
 
+  setIndividualResponseIndex(idx, total) {
+    const n = Number(idx);
+    if (Number.isInteger(n) && n >= 0 && n < total) {
+      window.AEAnalytics.individualIndex = n;
+      this.render();
+    }
+  },
+
   async syncResponseReviewToCloud(respId, reviewStatus, reviewedBy, reviewNote) {
     const settings = (window.aeStore && window.aeStore.settings) || {};
     const gasUrl = String(settings.gasWebAppUrl || '').trim();

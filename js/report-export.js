@@ -2151,6 +2151,410 @@ ${htmlTag}
       win.document.close();
       win.focus();
       return true;
+    },
+
+    /**
+     * Builds a publication-ready, formatted A4 HTML document for a single survey response.
+     * Compatible with both browser Print / Save-as-PDF and Microsoft Word (.doc).
+     */
+    buildSingleResponseHTML(survey, response, options = {}) {
+      const safeSurvey = survey || { id: 'survey', title: 'Untitled Survey', pages: [] };
+      const r = response || { id: 'resp_unknown', answers: {} };
+      const forWord = Boolean(options.forWord);
+      const answers = (r.answers && typeof r.answers === 'object') ? r.answers : {};
+      const pages = Array.isArray(safeSurvey.pages) && safeSurvey.pages.length > 0
+        ? safeSurvey.pages.filter(Boolean)
+        : [{ id: 'p1', title: 'Responses', questions: Array.isArray(safeSurvey.questions) ? safeSurvey.questions.filter(Boolean) : [] }];
+      const allQs = pages.flatMap((p) => (Array.isArray(p.questions) ? p.questions.filter(Boolean) : []));
+
+      const resolveAnswer = (q, qIdx) => {
+        let ans = answers[q.id];
+        if (ans === undefined || ans === null || ans === '') {
+          if (q.id === 'q_nps_seed') ans = answers.q_nps;
+          else if (q.id === 'q_nps') ans = answers.q_nps_seed;
+          else if (q.id === 'q_field_notes') ans = answers.q_verbatim || answers.q_notes;
+          else if (q.id === 'q_verbatim') ans = answers.q_field_notes || answers.q_notes;
+          else if (q.id === 'q_crop_photo') ans = answers.q_field_photo || answers.q_photo;
+          else if (q.id === 'q_field_photo') ans = answers.q_crop_photo || answers.q_photo;
+        }
+        if (ans === undefined || ans === null || ans === '') {
+          if (answers[q.title] !== undefined) ans = answers[q.title];
+          else if (answers['Q' + (qIdx + 1) + ': ' + q.title] !== undefined) ans = answers['Q' + (qIdx + 1) + ': ' + q.title];
+          else if (answers['q_' + (qIdx + 1)] !== undefined) ans = answers['q_' + (qIdx + 1)];
+        }
+        return ans;
+      };
+
+      const resolveTitle = (q, qIdx) => {
+        const raw = q.title || `Question ${qIdx + 1}`;
+        if (globalScope.AEPiping && typeof globalScope.AEPiping.resolvePipedText === 'function') {
+          try {
+            return globalScope.AEPiping.resolvePipedText(raw, answers, allQs);
+          } catch (e) {}
+        }
+        return raw;
+      };
+
+      const isSafeImageUrl = (val) => {
+        if (typeof val !== 'string') return false;
+        const trimmed = val.trim();
+        return /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed) || /^https?:\/\//i.test(trimmed);
+      };
+
+      const formatAnswerBlock = (q, ans) => {
+        if (ans === undefined || ans === null || ans === '' || (Array.isArray(ans) && ans.length === 0)) {
+          return '<div style="font-size:11.5px; color:#646E68; font-style:italic; margin-top:4px;">&mdash; Not answered</div>';
+        }
+        const type = String(q.type || 'short_text');
+
+        if (type === 'checkboxes' || Array.isArray(ans)) {
+          const items = Array.isArray(ans) ? ans : [ans];
+          if (type === 'repeat_group' && items.length > 0 && typeof items[0] === 'object') {
+            const subKeys = Array.from(new Set(items.flatMap((row) => (row && typeof row === 'object' ? Object.keys(row) : []))));
+            return `
+              <table cellpadding="5" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; margin-top:6px; font-size:11px;">
+                <tr style="background:#F4F6F4;">
+                  <th style="text-align:left; border:1px solid #D6DDD8; width:36px;">#</th>
+                  ${subKeys.map((k) => `<th style="text-align:left; border:1px solid #D6DDD8;">${_esc(k)}</th>`).join('')}
+                </tr>
+                ${items.map((row, idx) => `
+                  <tr>
+                    <td style="border:1px solid #E4E7E4; color:#525B56;">${idx + 1}</td>
+                    ${subKeys.map((k) => `<td style="border:1px solid #E4E7E4; color:#111613;">${_esc(row && row[k] !== undefined ? row[k] : '—')}</td>`).join('')}
+                  </tr>
+                `).join('')}
+              </table>
+            `;
+          }
+          return `
+            <div style="margin-top:5px;">
+              ${items.map((it) => `<span style="display:inline-block; background:#E7F4EC; color:#0D3520; border:1px solid #B9DFC7; border-radius:4px; padding:2px 8px; margin:2px 6px 2px 0; font-size:11.5px; font-weight:600;">&#10003; ${_esc(typeof it === 'object' ? JSON.stringify(it) : it)}</span>`).join('')}
+            </div>
+          `;
+        }
+
+        if (type === 'matrix' && typeof ans === 'object') {
+          const entries = Object.entries(ans);
+          if (entries.length === 0) {
+            return '<div style="font-size:11.5px; color:#646E68; font-style:italic; margin-top:4px;">&mdash; Not answered</div>';
+          }
+          return `
+            <table cellpadding="5" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; margin-top:6px; font-size:11px;">
+              <tr style="background:#F4F6F4;">
+                <th style="text-align:left; border:1px solid #D6DDD8;">Statement</th>
+                <th style="text-align:left; border:1px solid #D6DDD8; width:40%;">Selected Response</th>
+              </tr>
+              ${entries.map(([k, v]) => `
+                <tr>
+                  <td style="border:1px solid #E4E7E4; color:#3D4742;">${_esc(k)}</td>
+                  <td style="border:1px solid #E4E7E4; color:#111613; font-weight:600;">${_esc(Array.isArray(v) ? v.join(', ') : v)}</td>
+                </tr>
+              `).join('')}
+            </table>
+          `;
+        }
+
+        if (type === 'gps_location' && typeof ans === 'object') {
+          const lat = ans.lat !== undefined ? Number(ans.lat).toFixed(6) : '—';
+          const lng = ans.lng !== undefined ? Number(ans.lng).toFixed(6) : '—';
+          const lbl = ans.label ? ` &middot; ${_esc(ans.label)}` : '';
+          const acc = ans.accuracy ? ` (&plusmn;${Math.round(Number(ans.accuracy))}m)` : '';
+          return `<div style="margin-top:5px; font-size:12px; font-weight:600; color:#111613;">${_esc(lat)}, ${_esc(lng)}${lbl}${acc}</div>`;
+        }
+
+        if (type === 'photo_proof' || type === 'signature') {
+          const src = typeof ans === 'string' ? ans : (ans && (ans.dataUrl || ans.url || ans.imageUrl || ''));
+          if (isSafeImageUrl(src)) {
+            return `
+              <div style="margin-top:6px;">
+                <img src="${_esc(src)}" alt="${_esc(type === 'signature' ? 'Signature' : 'Field Photo')}"
+                  style="max-width:340px; max-height:200px; border:1px solid #D6DDD8; border-radius:6px; padding:4px; background:#FFFFFF;" />
+              </div>
+            `;
+          }
+          const caption = typeof ans === 'object' ? (ans.label || ans.filename || 'Attached media') : String(ans);
+          return `<div style="margin-top:5px; font-size:12px; font-weight:600; color:#111613;">${_esc(caption)}</div>`;
+        }
+
+        if (type === 'star_rating') {
+          const maxS = Number(q.maxStars || q.max || 5);
+          const num = Math.max(0, Math.min(maxS, Math.round(Number(ans) || 0)));
+          const stars = '&#9733;'.repeat(num) + '&#9734;'.repeat(Math.max(0, maxS - num));
+          return `<div style="margin-top:5px; font-size:12.5px; font-weight:600; color:#111613;"><span style="color:#247B50; letter-spacing:2px; margin-right:6px;">${stars}</span>${num} / ${maxS}</div>`;
+        }
+
+        if (type === 'nps') {
+          const num = Number(ans);
+          const band = Number.isFinite(num)
+            ? (num >= 9 ? 'Promoter' : num >= 7 ? 'Passive' : 'Detractor')
+            : '';
+          return `<div style="margin-top:5px; font-size:12px; font-weight:600; color:#111613;">${_esc(ans)} / 10${band ? ` <span style="color:#525B56; font-weight:500;">(${band})</span>` : ''}</div>`;
+        }
+
+        if (type === 'multiple_choice' || type === 'dropdown') {
+          return `<div style="margin-top:5px;"><span style="display:inline-block; background:#E7F4EC; color:#0D3520; border:1px solid #B9DFC7; border-radius:4px; padding:2px 9px; font-size:12px; font-weight:600;">${_esc(ans)}</span></div>`;
+        }
+
+        if (type === 'cascading_dropdown' && typeof ans === 'object') {
+          const parts = Object.entries(ans).map(([k, v]) => `${k}: ${v}`).join(' › ');
+          return `<div style="margin-top:5px; font-size:12px; font-weight:600; color:#111613;">${_esc(parts)}</div>`;
+        }
+
+        const displayVal = typeof ans === 'object' ? JSON.stringify(ans) : String(ans);
+        const unitSuffix = q.unit ? ` <span style="color:#525B56; font-weight:500;">${_esc(q.unit)}</span>` : '';
+        return `<div style="margin-top:5px; font-size:12px; font-weight:600; color:#111613; white-space:pre-wrap;">${_esc(displayVal)}${unitSuffix}</div>`;
+      };
+
+      const reviewStatus = String(r.reviewStatus || 'pending').toLowerCase();
+      const reviewBadge =
+        reviewStatus === 'approved'
+          ? { label: 'Supervisor Approved', bg: '#DCFAE5', ink: '#04250E', border: '#247B50' }
+          : reviewStatus === 'flagged'
+          ? { label: 'Flagged Anomaly', bg: '#FFEDEA', ink: '#831C1E', border: '#C4242A' }
+          : reviewStatus === 'rejected'
+          ? { label: 'Rejected', bg: '#FEE2E2', ink: '#7F1D1D', border: '#C4242A' }
+          : { label: 'Pending Review', bg: '#FFFBEB', ink: '#92400E', border: '#D97706' };
+
+      const submittedDate = r.submittedAt && !isNaN(new Date(r.submittedAt).getTime())
+        ? new Date(r.submittedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '—';
+      const durationSec = Number(r.durationSec || r.durationSeconds || 0);
+      const durationStr = durationSec >= 60
+        ? `${Math.floor(durationSec / 60)}m ${durationSec % 60}s`
+        : `${durationSec}s`;
+      const gpsText = r.gps && (r.gps.label || r.gps.lat !== undefined)
+        ? `${r.gps.label ? r.gps.label : ''}${r.gps.lat !== undefined ? ` (${Number(r.gps.lat).toFixed(4)}, ${Number(r.gps.lng).toFixed(4)})` : ''}`.trim()
+        : '—';
+      const scoreInfo = (globalScope.AEAnalytics && typeof globalScope.AEAnalytics.computeResponseScore === 'function')
+        ? globalScope.AEAnalytics.computeResponseScore(safeSurvey, answers)
+        : null;
+
+      let runningQIdx = 0;
+      const sectionsHtml = pages.map((p, pIdx) => {
+        const qs = Array.isArray(p.questions) ? p.questions.filter(Boolean) : [];
+        const numMap = (globalScope.AEPiping && typeof globalScope.AEPiping.computeQuestionDisplayNumbers === 'function')
+          ? globalScope.AEPiping.computeQuestionDisplayNumbers(qs)
+          : {};
+        const pageTitle = p.title || `Section ${pIdx + 1}`;
+        return `
+          <div style="margin-top:16px;">
+            <div style="background:#F4F6F4; border-left:3px solid #247B50; padding:7px 12px; margin-bottom:10px;">
+              <div style="font-size:12.5px; font-weight:700; color:#111613;">Section ${pIdx + 1}: ${_esc(pageTitle)}</div>
+            </div>
+            ${qs.map((q, localIdx) => {
+              const globalIdx = runningQIdx++;
+              const nInfo = (numMap && q.id && numMap[q.id]) || { label: String(localIdx + 1), isSub: false };
+              const title = resolveTitle(q, globalIdx);
+              const ans = resolveAnswer(q, globalIdx);
+              return `
+                <div style="padding:9px 12px; margin-bottom:8px; border:1px solid #E4E7E4; border-radius:6px; page-break-inside:avoid; ${nInfo.isSub ? 'margin-left:18px; border-left:3px solid #247B50;' : ''}">
+                  <div style="font-size:11.5px; font-weight:600; color:#3D4742; line-height:1.4;">
+                    <span style="color:#247B50; margin-right:6px;">Q${_esc(nInfo.label)}.</span>${_esc(title)}
+                  </div>
+                  ${formatAnswerBlock(q, ans)}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }).join('');
+
+      const editHistory = Array.isArray(r.editHistory) ? r.editHistory : [];
+      const auditHtml = editHistory.length > 0
+        ? `
+          <div style="margin-top:18px; page-break-inside:avoid;">
+            <div style="font-size:11.5px; font-weight:700; color:#111613; margin-bottom:6px;">Supervisor Edit Audit Trail (${editHistory.length})</div>
+            <table cellpadding="5" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; font-size:10.5px;">
+              <tr style="background:#F4F6F4;">
+                <th style="text-align:left; border:1px solid #D6DDD8;">When</th>
+                <th style="text-align:left; border:1px solid #D6DDD8;">Question</th>
+                <th style="text-align:left; border:1px solid #D6DDD8;">Change</th>
+                <th style="text-align:left; border:1px solid #D6DDD8;">Editor / Reason</th>
+              </tr>
+              ${editHistory.map((e) => `
+                <tr>
+                  <td style="border:1px solid #E4E7E4;">${_esc(e.editedAt ? new Date(e.editedAt).toISOString().slice(0, 16) : '—')}</td>
+                  <td style="border:1px solid #E4E7E4;">${_esc(e.questionId || '—')}</td>
+                  <td style="border:1px solid #E4E7E4;">${_esc(e.oldValue ?? '—')} &rarr; <strong>${_esc(e.newValue ?? '—')}</strong></td>
+                  <td style="border:1px solid #E4E7E4;">${_esc(e.editedBy || 'Supervisor')}${e.reason ? ` (${_esc(e.reason)})` : ''}</td>
+                </tr>
+              `).join('')}
+            </table>
+          </div>
+        `
+        : '';
+
+      const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const htmlTag = forWord
+        ? '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40" lang="en">'
+        : '<html lang="en">';
+
+      return `<!DOCTYPE html>
+${htmlTag}
+<head>
+  <meta charset="UTF-8" />
+  <title>Response ${_esc(r.id || '')} — ${_esc(safeSurvey.title || 'Survey')}</title>
+  <style>
+    @page { size: A4 portrait; margin: 16mm 16mm; }
+    body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color:#111613; margin:0; padding:${forWord ? '0' : '20px'}; line-height:1.45; background:#FFFFFF; }
+    .sheet { max-width: 760px; margin: 0 auto; }
+    @media print { body { padding:0; } .no-print { display:none !important; } }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    ${
+      forWord
+        ? ''
+        : `<div class="no-print" style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; background:#F4F6F4; border:1px solid #E4E7E4; border-radius:8px;">
+            <span style="font-size:12px; color:#525B56;">Formatted Individual Response &middot; <strong>${_esc(r.id || '')}</strong></span>
+            <button onclick="window.print()" style="padding:7px 14px; background:#247B50; color:#fff; border:none; border-radius:6px; font-size:12px; font-weight:600; cursor:pointer;">Print / Save as PDF</button>
+          </div>`
+    }
+
+    <!-- Header Band -->
+    <div style="border-top:4px solid #247B50; border-bottom:1px solid #D6DDD8; padding:12px 0 14px 0; margin-bottom:14px;">
+      <table cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+        <tr>
+          <td style="vertical-align:top;">
+            <div style="font-size:10.5px; font-weight:700; color:#247B50; text-transform:uppercase; letter-spacing:0.04em;">Agri Experience &middot; Individual Survey Response</div>
+            <h1 style="font-size:20px; margin:4px 0 4px 0; color:#111613;">${_esc(safeSurvey.title || 'Untitled Survey')}</h1>
+            <div style="font-size:11px; color:#525B56;">Record ID: <strong>${_esc(r.id || '—')}</strong> &middot; Schema v${Number(safeSurvey.schemaVersion || 1)}</div>
+          </td>
+          <td style="vertical-align:top; text-align:right; width:170px;">
+            <span style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:11px; font-weight:700; background:${reviewBadge.bg}; color:${reviewBadge.ink}; border:1px solid ${reviewBadge.border};">
+              ${_esc(reviewBadge.label)}
+            </span>
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <!-- Submission Metadata Table -->
+    <table cellpadding="7" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11.5px; background:#FAFBF9;">
+      <tr>
+        <td style="border:1px solid #E4E7E4; width:33%;"><span style="color:#525B56;">Enumerator:</span><br /><strong>${_esc(r.enumerator || '—')}</strong></td>
+        <td style="border:1px solid #E4E7E4; width:33%;"><span style="color:#525B56;">Submitted:</span><br /><strong>${_esc(submittedDate)}</strong></td>
+        <td style="border:1px solid #E4E7E4; width:34%;"><span style="color:#525B56;">Duration:</span><br /><strong>${_esc(durationStr)}</strong></td>
+      </tr>
+      <tr>
+        <td style="border:1px solid #E4E7E4;"><span style="color:#525B56;">Location / GPS:</span><br /><strong>${_esc(gpsText)}</strong></td>
+        <td style="border:1px solid #E4E7E4;"><span style="color:#525B56;">Sync Status:</span><br /><strong>${r.syncStatus === 'synced' ? 'Synced to Sheets' : 'Stored Locally (Queued)'}</strong></td>
+        <td style="border:1px solid #E4E7E4;"><span style="color:#525B56;">${scoreInfo ? 'Score / Readiness:' : 'Collector / Channel:'}</span><br /><strong>${
+          scoreInfo
+            ? `${scoreInfo.earned}/${scoreInfo.max} (${scoreInfo.pct}% &middot; ${_esc(scoreInfo.tier || '')})`
+            : _esc((r.utm && r.utm.source) || r.collectorId || 'Direct')
+        }</strong></td>
+      </tr>
+      ${
+        r.reviewNote
+          ? `<tr><td colspan="3" style="border:1px solid #E4E7E4; background:#FFFBEB; color:#92400E;"><strong>Supervisor Note:</strong> ${_esc(r.reviewNote)}</td></tr>`
+          : ''
+      }
+    </table>
+
+    <!-- Formatted Question & Answer Sections -->
+    ${sectionsHtml}
+
+    <!-- Optional Audit Trail -->
+    ${auditHtml}
+
+    <!-- Document Footer -->
+    <div style="margin-top:20px; padding-top:10px; border-top:1px solid #E4E7E4; font-size:10px; color:#525B56; display:flex; justify-content:space-between;">
+      <span>Agri Experience Limited &middot; AE Survey Studio</span>
+      <span>Generated ${_esc(today)} &middot; Record ${_esc(r.id || '')}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+    },
+
+    /**
+     * Opens a clean, print-ready formatted PDF view for a single response.
+     */
+    exportSingleResponsePDF(surveyId, responseId, options = {}) {
+      if (globalScope.AEApp && globalScope.AEApp.isPublicReportMode) {
+        if (typeof globalScope.AEApp.showToast === 'function') {
+          globalScope.AEApp.showToast('Individual response export is disabled in public read-only reports.', 'warning');
+        }
+        return false;
+      }
+      const survey = globalScope.aeStore && typeof globalScope.aeStore.getSurveyById === 'function'
+        ? globalScope.aeStore.getSurveyById(surveyId)
+        : null;
+      const responses = survey && globalScope.aeStore && typeof globalScope.aeStore.getResponsesForSurvey === 'function'
+        ? globalScope.aeStore.getResponsesForSurvey(survey.id)
+        : [];
+      const response = responses.find((r) => r && (r.id === responseId || r.clientResponseId === responseId));
+      if (!survey || !response) {
+        if (globalScope.AEApp && typeof globalScope.AEApp.showToast === 'function') {
+          globalScope.AEApp.showToast('Could not locate that response to export.', 'error');
+        }
+        return false;
+      }
+      const html = this.buildSingleResponseHTML(survey, response, { ...options, forWord: false });
+      if (typeof globalScope.open !== 'function') return html;
+      const win = globalScope.open('', '_blank', 'width=900,height=780');
+      if (!win) {
+        if (globalScope.AEApp && typeof globalScope.AEApp.showToast === 'function') {
+          globalScope.AEApp.showToast('Pop-up blocked. Please allow pop-ups to print/save the formatted response as PDF.', 'warning');
+        }
+        return false;
+      }
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => {
+        try { win.print(); } catch (e) {}
+      }, 250);
+      return true;
+    },
+
+    /**
+     * Downloads a formatted Microsoft Word (.doc) document for a single response.
+     */
+    exportSingleResponseWordDoc(surveyId, responseId, options = {}) {
+      if (globalScope.AEApp && globalScope.AEApp.isPublicReportMode) {
+        if (typeof globalScope.AEApp.showToast === 'function') {
+          globalScope.AEApp.showToast('Individual response export is disabled in public read-only reports.', 'warning');
+        }
+        return false;
+      }
+      const survey = globalScope.aeStore && typeof globalScope.aeStore.getSurveyById === 'function'
+        ? globalScope.aeStore.getSurveyById(surveyId)
+        : null;
+      const responses = survey && globalScope.aeStore && typeof globalScope.aeStore.getResponsesForSurvey === 'function'
+        ? globalScope.aeStore.getResponsesForSurvey(survey.id)
+        : [];
+      const response = responses.find((r) => r && (r.id === responseId || r.clientResponseId === responseId));
+      if (!survey || !response) {
+        if (globalScope.AEApp && typeof globalScope.AEApp.showToast === 'function') {
+          globalScope.AEApp.showToast('Could not locate that response to export.', 'error');
+        }
+        return false;
+      }
+      const html = this.buildSingleResponseHTML(survey, response, { ...options, forWord: true });
+      const safeSurvey = String(survey.id || 'survey').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeResp = String(response.id || 'response').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = `AE_Response_${safeSurvey}_${safeResp}.doc`;
+
+      if (typeof Blob !== 'undefined' && typeof document !== 'undefined' && typeof URL !== 'undefined') {
+        const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (globalScope.AEApp && typeof globalScope.AEApp.showToast === 'function') {
+          globalScope.AEApp.showToast(`Downloaded ${filename}`, 'success');
+        }
+        return filename;
+      }
+      return { filename, html };
     }
   };
 
