@@ -6545,20 +6545,131 @@ window.AEAnalytics = {
                   const resolvedTitle = this.cleanQuestionTitle(q, r.answers || {}, survey);
                   const nonInlineEditableTypes = ['checkboxes', 'matrix', 'cascading_dropdown', 'repeat_group', 'audio_note', 'photo_proof', 'signature', 'gps_location'];
                   const canEditAns = !Boolean(window.AEApp && window.AEApp.isPublicReportMode) && !nonInlineEditableTypes.includes(q.type);
+                  const editBtnHtml = canEditAns
+                    ? `<button type="button" onclick="AEApp.editResponseAnswerPrompt('${AEApp.escapeJs(r.id)}', '${AEApp.escapeJs(q.id)}')"
+                        title="Edit answer (logged in audit trail)"
+                        aria-label="Edit answer for Q${AEApp.escapeAttr(displayNum)}"
+                        class="w-7 h-7 rounded-[5px] border border-[#BFC8C1] bg-white hover:bg-[#F3FBF6] text-[#525B56] hover:text-[#247B50] flex items-center justify-center shrink-0 ae-press">
+                        <i class="fa-solid fa-pen text-[10px]" aria-hidden="true"></i>
+                      </button>`
+                    : '';
+
+                  const isMatrixObj = q.type === 'matrix' && ans && typeof ans === 'object' && !Array.isArray(ans) && Object.keys(ans).length > 0;
+                  const isRepeatArr = q.type === 'repeat_group' && Array.isArray(ans) && ans.length > 0 && typeof ans[0] === 'object';
+                  const isCheckboxArr = (q.type === 'checkboxes' || Array.isArray(ans)) && Array.isArray(ans) && ans.length > 0 && !isRepeatArr;
+                  const isLongBlock = q.type === 'long_text' || String(formatted || '').length > 90;
+
+                  if (isMatrixObj) {
+                    const entries = Object.entries(ans);
+                    return `
+                      <div class="p-3.5 text-xs space-y-2.5 hover:bg-[#FAFBF9]">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="font-semibold text-[#111613] leading-snug min-w-0 ae-break-words">
+                            <span class="font-semibold text-[#247B50] mr-1.5">Q${AEApp.escapeHtml(displayNum)}</span>${AEApp.escapeHtml(resolvedTitle)}
+                          </div>
+                          ${editBtnHtml}
+                        </div>
+                        <div class="overflow-x-auto rounded-[6px] border border-[#E4E7E4] bg-white">
+                          <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr class="bg-[#F8F9F8] border-b border-[#E4E7E4] text-[11px] text-[#525B56]">
+                                <th scope="col" class="py-1.5 px-3 font-medium">Statement</th>
+                                <th scope="col" class="py-1.5 px-3 font-medium text-right whitespace-nowrap">Response</th>
+                              </tr>
+                            </thead>
+                            <tbody class="divide-y divide-[#EFEFEF]">
+                              ${entries.map(([stmt, val]) => `
+                                <tr>
+                                  <td class="py-2 px-3 text-[#3D4742] leading-relaxed ae-break-words">${AEApp.escapeHtml(stmt)}</td>
+                                  <td class="py-2 px-3 text-right whitespace-nowrap align-top">
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-[4px] bg-[#E7F4EC] text-[#0D3520] font-semibold">
+                                      ${AEApp.escapeHtml(Array.isArray(val) ? val.join(', ') : String(val ?? '—'))}
+                                    </span>
+                                  </td>
+                                </tr>
+                              `).join('')}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    `;
+                  }
+
+                  if (isRepeatArr) {
+                    const subKeys = Array.from(new Set(ans.flatMap((row) => (row && typeof row === 'object' ? Object.keys(row) : []))));
+                    return `
+                      <div class="p-3.5 text-xs space-y-2.5 hover:bg-[#FAFBF9]">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="font-semibold text-[#111613] leading-snug min-w-0 ae-break-words">
+                            <span class="font-semibold text-[#247B50] mr-1.5">Q${AEApp.escapeHtml(displayNum)}</span>${AEApp.escapeHtml(resolvedTitle)}
+                          </div>
+                          ${editBtnHtml}
+                        </div>
+                        <div class="overflow-x-auto rounded-[6px] border border-[#E4E7E4] bg-white">
+                          <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr class="bg-[#F8F9F8] border-b border-[#E4E7E4] text-[11px] text-[#525B56]">
+                                <th scope="col" class="py-1.5 px-2.5 font-medium w-8">#</th>
+                                ${subKeys.map((k) => `<th scope="col" class="py-1.5 px-2.5 font-medium">${AEApp.escapeHtml(k)}</th>`).join('')}
+                              </tr>
+                            </thead>
+                            <tbody class="divide-y divide-[#EFEFEF]">
+                              ${ans.map((row, idx) => `
+                                <tr>
+                                  <td class="py-1.5 px-2.5 text-[#525B56] tabular-nums">${idx + 1}</td>
+                                  ${subKeys.map((k) => `<td class="py-1.5 px-2.5 text-[#111613] font-medium ae-break-words">${AEApp.escapeHtml(row && row[k] !== undefined ? String(row[k]) : '—')}</td>`).join('')}
+                                </tr>
+                              `).join('')}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    `;
+                  }
+
+                  if (isCheckboxArr) {
+                    return `
+                      <div class="p-3.5 text-xs space-y-2 hover:bg-[#FAFBF9]">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="font-medium text-[#525B56] leading-snug min-w-0 ae-break-words">
+                            <span class="font-semibold text-[#247B50] mr-1.5">Q${AEApp.escapeHtml(displayNum)}</span>${AEApp.escapeHtml(resolvedTitle)}
+                          </div>
+                          ${editBtnHtml}
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          ${ans.map((item) => `
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#E7F4EC] text-[#0D3520] font-semibold">
+                              <i class="fa-solid fa-check text-[9px] text-[#247B50]" aria-hidden="true"></i>
+                              <span>${AEApp.escapeHtml(typeof item === 'object' ? JSON.stringify(item) : String(item))}</span>
+                            </span>
+                          `).join('')}
+                        </div>
+                      </div>
+                    `;
+                  }
+
+                  if (isLongBlock) {
+                    return `
+                      <div class="p-3.5 text-xs space-y-2 hover:bg-[#FAFBF9]">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="font-medium text-[#525B56] leading-snug min-w-0 ae-break-words">
+                            <span class="font-semibold text-[#247B50] mr-1.5">Q${AEApp.escapeHtml(displayNum)}</span>${AEApp.escapeHtml(resolvedTitle)}
+                          </div>
+                          ${editBtnHtml}
+                        </div>
+                        <div class="p-3 rounded-[6px] bg-[#FAFBF9] border border-[#E4E7E4] font-medium text-[#111613] leading-relaxed whitespace-pre-wrap ae-break-words">${AEApp.escapeHtml(formatted)}</div>
+                      </div>
+                    `;
+                  }
+
                   return `
-                    <div class="p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-[#FAFBF9]">
-                      <div class="font-medium text-[#525B56] sm:max-w-md ae-break-words"><span class="font-semibold text-[#247B50] mr-1.5">Q${AEApp.escapeHtml(displayNum)}</span>${AEApp.escapeHtml(resolvedTitle)}</div>
-                      <div class="flex items-center gap-2 shrink-0">
-                        <div class="font-semibold text-[#111613] ae-break-words">${AEApp.escapeHtml(formatted)}</div>
-                        ${
-                          canEditAns
-                            ? `<button type="button" onclick="AEApp.editResponseAnswerPrompt('${AEApp.escapeJs(r.id)}', '${AEApp.escapeJs(q.id)}')"
-                                title="Edit answer (logged in audit trail)"
-                                class="w-6 h-6 rounded border border-[#CFD5D0] bg-white hover:bg-[#F3FBF6] text-[#525B56] hover:text-[#247B50] flex items-center justify-center shrink-0">
-                                <i class="fa-solid fa-pen text-[10px]"></i>
-                              </button>`
-                            : ''
-                        }
+                    <div class="p-3.5 text-xs grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 items-start hover:bg-[#FAFBF9]">
+                      <div class="sm:col-span-5 font-medium text-[#525B56] leading-snug min-w-0 ae-break-words">
+                        <span class="font-semibold text-[#247B50] mr-1.5">Q${AEApp.escapeHtml(displayNum)}</span>${AEApp.escapeHtml(resolvedTitle)}
+                      </div>
+                      <div class="sm:col-span-7 flex items-start sm:justify-end gap-2 min-w-0">
+                        <div class="font-semibold text-[#111613] sm:text-right leading-snug min-w-0 ae-break-words">${AEApp.escapeHtml(formatted)}</div>
+                        ${editBtnHtml}
                       </div>
                     </div>
                   `;
